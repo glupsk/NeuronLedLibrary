@@ -683,6 +683,9 @@ kbdapi_event_result_t LEDManager::kbdif_command_event_cb( void * p_instance, con
     result = p_LEDManager->command_idleleds_process( p_command );
     EXIT_IF_KBDAPI_NOT_IGNORED( result );
 
+    result = LEDRainEffect.command_process( p_command );
+    EXIT_IF_KBDAPI_NOT_IGNORED( result );
+
     result = p_LEDManager->p_LEDPalette->command_process( p_command );
     EXIT_IF_KBDAPI_NOT_IGNORED( result );
 
