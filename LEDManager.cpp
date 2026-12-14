@@ -933,6 +933,8 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
  * led.live.keys <led> <id> [<led> <id> ...]                  point LEDs 0-55 at palette colors
  * led.live.map <id0> <id1> ... <id55>                        palette color of every LED, in LED order
  * led.live.off                                               back to the saved palette and colormap
+ * led.live.keep [0|1]                                        keep live mode after the serial port closes,
+ *                                                            until it ends another way; no value: report it
  * led.live.stats                                             <commands> <updates sent> <packets queued> <live on>
  *
  * The first live command copies the saved palette and the active layer's colormap into RAM, so
@@ -941,9 +943,9 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
  * (Bluetooth pairing, battery level) still show over it.
  *
  * Live mode ends with led.live.off, when the host goes away, when the program that started it over
- * USB closes the serial port (also when it is killed or crashes), when the LED effect key is pressed,
- * and when palette, colormap.map or led.mode is written (e.g. by Bazecor), so a host program that
- * crashed can't leave the keyboard stuck in it.
+ * USB closes the serial port (also when it is killed or crashes; led.live.keep 1 turns this off),
+ * when the LED effect key is pressed, and when palette, colormap.map or led.mode is written (e.g.
+ * by Bazecor), so a host program that crashed can't leave the keyboard stuck in it.
  *
  * Commands only change RAM. live_flush(), run from the main loop, sends the result once the
  * keyscanner has taken every packet queued before. The SPI tx FIFO drops packets when full, so
@@ -1077,6 +1079,7 @@ void LEDManager::live_end( void )
 
     p_LEDPalette->live_end();
     LEDLayers.live_end();
+    live_keep = false;
 
     if( p_live_saved_effect != nullptr )
     {
@@ -1108,7 +1111,7 @@ void LEDManager::live_watch( void )
      * The program that started live mode over USB closed the serial port. The host drops DTR when
      * the port's last handle closes, also when the program is killed or crashes.
      */
-    if( live_over_usb == true && tud_cdc_n_connected( 0 ) == false )
+    if( live_over_usb == true && live_keep == false && tud_cdc_n_connected( 0 ) == false )
     {
         live_end();
     }
@@ -1181,7 +1184,7 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
     uint8_t value;
     bool_t valid;
 
-    if ( ::Focus.handleHelp( p_command, "led.live.palette\nled.live.keys\nled.live.map\nled.live.off\nled.live.stats" ) )
+    if ( ::Focus.handleHelp( p_command, "led.live.palette\nled.live.keys\nled.live.map\nled.live.off\nled.live.keep\nled.live.stats" ) )
         return KBDAPI_EVENT_RESULT_IGNORED;
 
     /*
@@ -1220,6 +1223,23 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
      * a bad value and a trailing incomplete group are skipped.
      */
     live_line_start_ms = millis();
+
+    if ( strcmp( p_sub, "keep" ) == 0 )
+    {
+        if ( live_arg_next( &value, &valid ) == false )
+        {
+            ::Focus.send( (unsigned int)( live_keep == true ? 1 : 0 ) );
+        }
+        else if ( valid == true && value <= 1 )
+        {
+            live_keep = ( value == 1 ) ? true : false;
+        }
+        while ( live_arg_next( &value, &valid ) == true )
+        {
+            /* Drop anything after the value */
+        }
+        return KBDAPI_EVENT_RESULT_CONSUMED;
+    }
     if ( strcmp( p_sub, "palette" ) == 0 )
     {
         const uint8_t group_size = 1 + p_LEDPalette->color_size_get();

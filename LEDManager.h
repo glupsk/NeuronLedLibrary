@@ -173,6 +173,7 @@ class LEDManager {
     /* Live LEDs (led.live.*): colors set from the computer, kept in RAM only */
     LEDEffect * p_live_saved_effect = nullptr; /* Regular LED effect to bring back when live mode ends */
     bool_t live_over_usb = false;           /* Live mode was started over the USB serial port */
+    bool_t live_keep = false;               /* Keep live mode when that port closes (led.live.keep 1) */
     bool_t live_dirty_palette = false;      /* Send the palette */
     bool_t live_dirty_layer = false;        /* Send the active layer's colormap */
     bool_t live_dirty_all_layers = false;   /* Send every layer's colormap */
