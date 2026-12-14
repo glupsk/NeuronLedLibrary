@@ -191,7 +191,16 @@ uint8_t LEDLayers::led_color_get( uint8_t layer_id, uint16_t layer_led_id )
     {
         return live_colormap[ layer_led_id ];
     }
+    if ( p_effect_colormap != nullptr )
+    {
+        return p_effect_colormap[ layer_led_id ] & 0x0F;
+    }
 
+    return led_color_saved_get( layer_id, layer_led_id );
+}
+
+uint8_t LEDLayers::led_color_saved_get( uint8_t layer_id, uint16_t layer_led_id )
+{
     uint16_t led_pos = LED_POS( layer_id, layer_led_id );
     uint16_t colormap_dicolor_pos = COLORMAP_DICOLOR_POS( layer_id, layer_led_id );
     const colormap_dicolor_t * p_dicolor;
@@ -330,14 +339,14 @@ void LEDLayers::live_begin( void )
         return;
     }
 
-    /* Start from what the active layer shows now */
+    /* Start from the active layer's saved colors, also when an effect (the rain) showed its own */
     if ( layer_id >= APP_LAYERS_CNT )
     {
         layer_id = 0;
     }
     for ( led_id = 0; led_id < APP_LEDS_CNT; led_id++ )
     {
-        live_colormap[ led_id ] = led_color_get( layer_id, led_id );
+        live_colormap[ led_id ] = led_color_saved_get( layer_id, led_id );
     }
 
     live_active = true;
