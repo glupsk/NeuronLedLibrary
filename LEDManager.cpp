@@ -577,13 +577,27 @@ LEDEffect::led_effect_type_t LEDManager::led_effect_get_active_type( void )
 
 void LEDManager::led_effect_activate( void )
 {
-    if( p_LEDEffect_prio != nullptr )
+    LEDEffect * p_new = ( p_LEDEffect_prio != nullptr ) ? p_LEDEffect_prio : p_LEDEffect;
+
+    /* Tell the effects when they start and stop showing */
+    if( p_new != p_LEDEffect_shown )
     {
-        p_LEDEffect_prio->activate();
+        LEDEffect * p_old = p_LEDEffect_shown;
+
+        p_LEDEffect_shown = p_new;
+        if( p_old != nullptr )
+        {
+            p_old->end();
+        }
+        if( p_new != nullptr )
+        {
+            p_new->begin();
+        }
     }
-    else if( p_LEDEffect != nullptr )
+
+    if( p_new != nullptr )
     {
-        p_LEDEffect->activate();
+        p_new->activate();
     }
 }
 
@@ -1857,6 +1871,12 @@ void LEDManager::run( void )
     machine();
     live_watch();
     live_keys_sample();
+
+    if( p_LEDEffect_shown != nullptr )
+    {
+        p_LEDEffect_shown->run();
+    }
+
     live_flush();
 }
 

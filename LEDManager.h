@@ -126,6 +126,7 @@ class LEDManager {
 
     LEDEffect * p_LEDEffect = nullptr;
     LEDEffect * p_LEDEffect_prio = nullptr;         /* This is a top priority effect which is forcefully being active until set to null */
+    LEDEffect * p_LEDEffect_shown = nullptr;        /* The effect last activated: the priority one if set, else the regular one */
     led_effect_id_t LEDEffect_id_regular = 0;
 
     bool_t leds_enabled_flag = false;
