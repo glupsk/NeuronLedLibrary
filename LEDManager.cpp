@@ -915,16 +915,29 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
 extern "C" uint16_t spiport_tx_pending( void );
 
 /*
+ * Reading one command line stops here, however the input keeps coming, so a stream without a
+ * newline can't keep the keyboard from scanning keys. Set when a live command starts parsing.
+ */
+#define LIVE_LINE_TIME_MAX_MS   500
+static uint32_t live_line_start_ms;
+
+/*
  * peek() that waits up to 50 ms for more input. Input only moves into the receive FIFO when yield()
  * runs TinyUSB (USB serial: available() calls it when the FIFO is empty) or the Bluetooth event
  * handler (Bluetooth: available() doesn't), so a line longer than one packet is still arriving while
- * the command is parsed.
+ * the command is parsed. Returns -1 (end of line) once the line has taken LIVE_LINE_TIME_MAX_MS.
  */
 static int live_peek( Stream & serial )
 {
-    int c = serial.peek();
+    int c;
     uint32_t start;
 
+    if( millis() - live_line_start_ms >= LIVE_LINE_TIME_MAX_MS )
+    {
+        return -1;
+    }
+
+    c = serial.peek();
     if( c >= 0 )
     {
         return c;
@@ -1127,6 +1140,7 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
      * Parse the whole line first and only enter live mode when it holds something valid. Groups with
      * a bad value and a trailing incomplete group are skipped.
      */
+    live_line_start_ms = millis();
     if ( strcmp( p_sub, "palette" ) == 0 )
     {
         const uint8_t group_size = 1 + p_LEDPalette->color_size_get();
