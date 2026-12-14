@@ -939,6 +939,8 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
  * led.live.keys <led> <id> [<led> <id> ...]                  point LEDs 0-55 at palette colors
  * led.live.map <id0> <id1> ... <id55>                        palette color of every LED, in LED order
  * led.live.off                                               back to the saved palette and colormap
+ * led.live.brightness [0-255]                                backlight brightness while live, not saved;
+ *                                                            no value: report the one in use
  * led.live.keep [0|1]                                        keep live mode after the serial port closes,
  *                                                            until it ends another way; no value: report it
  * led.live.stats                                             <commands> <updates sent> <packets queued> <live on>
@@ -1227,7 +1229,7 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
     uint8_t value;
     bool_t valid;
 
-    if ( ::Focus.handleHelp( p_command, "led.live.palette\nled.live.keys\nled.live.map\nled.live.off\nled.live.keep\nled.live.stats\nled.live.pressed" ) )
+    if ( ::Focus.handleHelp( p_command, "led.live.palette\nled.live.keys\nled.live.map\nled.live.off\nled.live.brightness\nled.live.keep\nled.live.stats\nled.live.pressed" ) )
         return KBDAPI_EVENT_RESULT_IGNORED;
 
     /*
@@ -1281,6 +1283,33 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
      * a bad value and a trailing incomplete group are skipped.
      */
     live_line_start_ms = millis();
+
+    if ( strcmp( p_sub, "brightness" ) == 0 )
+    {
+        if ( live_arg_next( &value, &valid ) == false )
+        {
+            uint8_t saved = ( com_mode_wired_flag == true ) ? p_brightness_conf->wired_backlight : p_brightness_conf->wireless_backlight;
+            ::Focus.send( (unsigned int)( ( LEDLayers.live_is_active() == true && live_brightness >= 0 ) ? live_brightness : saved ) );
+        }
+        else if ( valid == true )
+        {
+            live_begin();
+            live_brightness = value;
+            update_brightness( LEDManager::BRIGHTNESS_LED_EFFECT_NONE, true );
+
+            /* Count as activity, like the other live commands */
+            if ( idleleds_state == IDLELEDS_STATE_OFF )
+            {
+                leds_enable();
+            }
+            idleleds_reset_timer();
+        }
+        while ( live_arg_next( &value, &valid ) == true )
+        {
+            /* Drop anything after the value */
+        }
+        return KBDAPI_EVENT_RESULT_CONSUMED;
+    }
 
     if ( strcmp( p_sub, "keep" ) == 0 )
     {
