@@ -35,6 +35,14 @@ class LEDRainEffect : public LEDEffect
     void end() final;
     void run() final;
 
+    /* What a finger key you press does */
+    typedef enum : uint8_t
+    {
+        KEYS_OFF = 0,
+        KEYS_AT_KEY = 1,        /* Starts a drop from that key */
+        KEYS_AT_TOP = 2,        /* Starts a drop from the top of its column */
+    } keys_mode_t;
+
   private:
     static constexpr uint8_t leds_cnt = APP_LEDS_CNT;
     static_assert( APP_LEDS_CNT == 56, "The rain's key columns are laid out for the Sonsei's 56 LEDs" );
@@ -67,6 +75,11 @@ class LEDRainEffect : public LEDEffect
         float speed;            /* Average fall speed in keys per second; each drop within 50% of it */
         float density;          /* How often drops start, times normal (normal: 2 a second) */
         uint8_t hz;             /* Frames per second, 1-200; the keys show about 85 at most */
+        keys_mode_t keys;
+        float tempo;            /* How many times faster the rain falls at 1 key a second, 1-24; 1 = no speed-up */
+        float spawn_tempo;      /* How much that speed-up also brings background drops more often, 0-2 times */
+        float cooldown;         /* Typing slower or stopping: half-life of the extra speed, in seconds; about 1 at least */
+        float flash_tempo;      /* How much the speed-up also shortens the head flash, 0-10 times */
     } settings_t;
 
     settings_t settings =
@@ -79,17 +92,30 @@ class LEDRainEffect : public LEDEffect
         .speed = 0.8f,
         .density = 0.5f,
         .hz = 60,
+        .keys = KEYS_AT_TOP,
+        .tempo = 2.2f,
+        .spawn_tempo = 2.0f,
+        .cooldown = 2.0f,
+        .flash_tempo = 0.17f,
     };
 
     LEDPalette::effect_colors_t colors = {};    /* 0 background, 1-14 trail from dark to full color, 15 head */
     uint8_t colormap[ leds_cnt ] = {};          /* Palette color of each LED */
     float level[ leds_cnt ] = {};               /* Brightness of each LED's trail, 0-1 */
     float flash_left_ms[ leds_cnt ] = {};       /* Time each LED still shows the head color */
-    float spawn_in = 0.0f;                      /* Rain time until the next drop, in seconds */
+    float spawn_in = 0.0f;                      /* Seconds to the next drop at the idle pace; typing runs it down faster */
     uint32_t rng = 1;
 
+    /* Physical keys, straight from the key matrix: bit = KeyAddr index */
+    uint64_t keys_down = 0;
+    uint64_t keys_new = 0;          /* Pressed since the last frame */
+    float typing_rate = 0.0f;       /* Finger key presses per second, smoothed */
+    float tempo = 1.0f;             /* How much faster than normal the rain falls */
+    void keys_sample( void );
+    bool_t top_busy( uint8_t col );
     bool_t skip_activate = false;               /* The first activate() after begin(), before the colors are sent */
     bool_t shown = false;                       /* Between begin() and end() */
+    bool_t paused = false;                      /* LEDs off or no computer: no frames, no key sampling */
 
     /* Frames: an RTC timer wakes the Neuron for each one, as it sleeps between events */
     bool_t timer_created = false;

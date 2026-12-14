@@ -19,8 +19,16 @@
 #include "LEDManager.h"
 
 #include "Arduino.h"
+#include "Kaleidoscope-FocusSerial.h"
 #include "app_timer.h"
 #include <math.h>
+
+/*
+ * Typing fast speeds the rain up in proportion to the typing rate, smoothed over smooth_s seconds:
+ * led.rain.tempo times at 1 key a second, up to max times
+ */
+static constexpr float tempo_smooth_s = 1.5f;
+static constexpr float tempo_max = 24.0f;
 
 /* Set by the timer's interrupt; waking from it lets the loop run and draw the frame */
 static volatile bool rain_frame_due = false;
@@ -166,6 +174,41 @@ void LEDRainEffect::drop_start( uint8_t col, uint8_t from_key )
     drops_cnt++;
 }
 
+/* Whether a drop in column col is still on its first key: a new drop at the top would merge with it */
+bool_t LEDRainEffect::top_busy( uint8_t col )
+{
+    uint8_t i;
+
+    for( i = 0; i < drops_cnt; i++ )
+    {
+        if( drops[ i ].col == col && drops[ i ].pos < 1.0f )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
+ * Note the keys that went down since the last sample. Runs every loop round while the rain runs, so
+ * short taps between frames count too: key reports from the keyscanner wake the loop.
+ */
+void LEDRainEffect::keys_sample( void )
+{
+    static_assert( KeyAddr::upper_limit <= 64, "keys_down and keys_new have a bit for each key" );
+    uint64_t down = 0;
+
+    for( auto key_addr : KeyAddr::all() )
+    {
+        if( kaleidoscope::Runtime.device().isKeyswitchPressed( key_addr ) )
+        {
+            down |= 1ULL << key_addr.toInt();
+        }
+    }
+    keys_new |= down & ~keys_down;
+    keys_down = down;
+}
+
 /*
  * How much room a new drop at the top of column col has: the squared distance to the nearest falling
  * head, in keys, diagonals included. -1 if a drop in the same column is less than 2 keys down, so the
@@ -281,6 +324,11 @@ void LEDRainEffect::begin( void )
     memset( level, 0, sizeof( level ) );
     memset( flash_left_ms, 0, sizeof( flash_left_ms ) );
     memset( colormap, 0, sizeof( colormap ) );
+    typing_rate = 0.0f;
+    tempo = 1.0f;
+    keys_sample();      /* Keys already down, like the one that switched to the rain, are no presses */
+    keys_new = 0;
+    paused = false;
     shown = true;
     palette_build();
 
@@ -305,12 +353,25 @@ void LEDRainEffect::run( void )
 
     /*
      * Nothing to draw while the LEDs are off (the LED off key, or idle on battery), nor while no
-     * computer is connected, when the layer effect doesn't redraw: let the Neuron sleep
+     * computer is connected, when the layer effect doesn't redraw: let the Neuron sleep, and don't
+     * watch the keys meanwhile
      */
     if( LEDManager.leds_enabled() == false || Communications.is_host_connected() == false )
     {
         timer_stop();
+        paused = true;
         return;
+    }
+
+    /*
+     * Coming back, keys already down are no presses, or the ones pressed meanwhile would all land in
+     * the first frame
+     */
+    keys_sample();
+    if( paused == true )
+    {
+        paused = false;
+        keys_new = 0;
     }
     timer_start();
 
@@ -335,10 +396,53 @@ void LEDRainEffect::run( void )
 void LEDRainEffect::frame( float dt )
 {
     const float spawn_interval = 0.5f / settings.density;     /* Seconds between drops, on average */
-    float rain_dt = dt;
+    float rain_dt;
+    float tempo_target = 1.0f;
+    uint64_t presses = keys_new;
+    uint8_t finger_presses = 0;
     bool_t changed = false;
     uint8_t led;
     uint8_t i;
+
+    keys_new = 0;
+
+    /*
+     * Only the finger keys (rows 0-3) count: the thumb keys (Space, modifiers, layer keys) neither
+     * start drops nor speed the rain up. A finger key's column and its place in it are its matrix
+     * column and row.
+     */
+    for( auto key_addr : KeyAddr::all() )
+    {
+        if( ( presses & ( 1ULL << key_addr.toInt() ) ) == 0 || key_addr.row() >= 4 || key_addr.col() >= columns_cnt )
+        {
+            continue;
+        }
+        finger_presses++;
+
+        if( settings.keys == KEYS_AT_KEY )
+        {
+            drop_start( key_addr.col(), key_addr.row() );
+        }
+        else if( settings.keys == KEYS_AT_TOP && top_busy( key_addr.col() ) == false )
+        {
+            drop_start( key_addr.col(), 0 );
+        }
+    }
+
+    /* Each press adds to a typing rate that decays, and the rain's clock runs that much faster. */
+    typing_rate = typing_rate * expf( -dt / tempo_smooth_s ) + finger_presses / tempo_smooth_s;
+    tempo_target = fminf( 1.0f + typing_rate * ( settings.tempo - 1.0f ), tempo_max );
+
+    /* Speeding up follows the typing at once; slowing down eases off over led.rain.cooldown */
+    if( tempo_target >= tempo )
+    {
+        tempo = tempo_target;
+    }
+    else
+    {
+        tempo = fmaxf( tempo_target, 1.0f + ( tempo - 1.0f ) * expf( -dt * 0.693147f / settings.cooldown ) );
+    }
+    rain_dt = dt * tempo;
 
     /* Linear fade over trail_ms of rain time. The palette ramp is squared, so it looks fastest at first. */
     for( led = 0; led < leds_cnt; led++ )
@@ -350,7 +454,8 @@ void LEDRainEffect::frame( float dt )
         }
         if( flash_left_ms[ led ] > 0.0f )
         {
-            flash_left_ms[ led ] -= dt * 1000.0f;
+            /* Shorter as the rain falls faster, as much as led.rain.flashtempo says */
+            flash_left_ms[ led ] -= dt * ( 1.0f + ( tempo - 1.0f ) * settings.flash_tempo ) * 1000.0f;
         }
     }
 
@@ -359,7 +464,7 @@ void LEDRainEffect::frame( float dt )
      * Several in one frame when the pace is faster than the frames; run() already limits dt after a
      * stall, and each round starts a drop or stops, so this ends after drops_max at most.
      */
-    spawn_in -= dt;
+    spawn_in -= dt * ( 1.0f + ( tempo - 1.0f ) * settings.spawn_tempo );
     while( spawn_in <= 0.0f )
     {
         int8_t c = ( drops_cnt < drops_max ) ? column_pick() : -1;
