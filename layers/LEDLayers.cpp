@@ -356,6 +356,43 @@ void LEDLayers::live_led_set( uint16_t led_id, uint8_t color_id )
     }
 }
 
+void LEDLayers::send_layer( uint8_t layer_id )
+{
+    auto const &keyScanner = kaleidoscope::Runtime.device().keyScanner();
+    Packet packet{};
+    LEDDevice * p_LEDDevice;
+
+    if ( layer_id >= APP_LAYERS_CNT )
+    {
+        return;
+    }
+
+    packet.header.device = keyScanner.leftHandDevice();
+    p_LEDDevice = led_device_bl_get( packet.header.device );
+    if ( p_LEDDevice != nullptr ) p_LEDDevice->update_map_layer( packet, layer_id );
+    p_LEDDevice = led_device_ug_get( packet.header.device );
+    if ( p_LEDDevice != nullptr ) p_LEDDevice->update_map_layer( packet, layer_id );
+
+    packet.header.device = keyScanner.rightHandDevice();
+    p_LEDDevice = led_device_bl_get( packet.header.device );
+    if ( p_LEDDevice != nullptr ) p_LEDDevice->update_map_layer( packet, layer_id );
+    p_LEDDevice = led_device_ug_get( packet.header.device );
+    if ( p_LEDDevice != nullptr ) p_LEDDevice->update_map_layer( packet, layer_id );
+}
+
+void LEDLayers::send_all_layers( void )
+{
+    auto const &keyScanner = kaleidoscope::Runtime.device().keyScanner();
+    Packet packet{};
+
+    packet.header.device = keyScanner.leftHandDevice();
+    update_map_backlight( packet );
+    update_map_underglow( packet );
+    packet.header.device = keyScanner.rightHandDevice();
+    update_map_backlight( packet );
+    update_map_underglow( packet );
+}
+
 void LEDLayers::cfgmem_dicolor_save( uint16_t dicolor_id, colormap_dicolor_t * p_dicolor )
 {
     result_t result = RESULT_ERR;

@@ -89,6 +89,9 @@ class LEDLayers : public LEDEffect,
     void live_end( void );
     bool_t live_is_active( void ) { return live_active; }
     void live_led_set( uint16_t led_id, uint8_t color_id );
+    uint8_t active_layer_id_get( void ) { return led_mode.layer; }
+    void send_layer( uint8_t layer_id );
+    void send_all_layers( void );
 
   private:
     const colormap_config_t * p_colormap_conf = nullptr;
