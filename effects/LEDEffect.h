@@ -51,6 +51,14 @@ class LEDEffect
 
     virtual void activate() {}
 
+    /*
+     * Called by LEDManager when the effect starts and stops being the one shown (also around a
+     * priority effect such as Bluetooth pairing), and every loop round while it is shown
+     */
+    virtual void begin() {}
+    virtual void end() {}
+    virtual void run() {}
+
     led_effect_type_t type_get( void );
 
   private:
