@@ -181,6 +181,7 @@ class LEDManager {
     void live_begin( void );
     void live_end( void );
     void live_flush( void );
+    void live_watch( void );
     kbdapi_event_result_t command_live_process( const char * p_command );
     kbdapi_event_result_t command_idleleds_process( const char * p_command );
 

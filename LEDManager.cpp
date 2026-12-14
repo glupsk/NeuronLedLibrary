@@ -34,6 +34,7 @@
 #include "LEDPalette.h"
 
 #include "Kaleidoscope-FocusSerial.h"
+#include "Ble_composite_dev.h"
 #include "common.h"
 
 const LEDManager::LEDEffect_list_t LEDManager::LEDEffect_list_regular =
@@ -487,6 +488,19 @@ void LEDManager::led_effect_reset_prio( void )
     led_effect_activate();
 }
 
+/*
+ * Whether a computer is connected. Over Bluetooth, Communications.is_host_connected() stays true from
+ * when Bluetooth starts until the keyboard restarts, connected or not, so ask Bluetooth itself there.
+ */
+static bool_t host_connected_now( void )
+{
+    if( ble_innited() == true )
+    {
+        return ble_connected();
+    }
+    return Communications.is_host_connected();
+}
+
 LEDEffect::led_effect_type_t LEDManager::led_effect_get_active_type( void )
 {
     return ( p_LEDEffect_prio != nullptr ) ? p_LEDEffect_prio->type_get() : p_LEDEffect->type_get();
@@ -905,7 +919,8 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
  * LED effect is the regular effect and the live colormap shows on every layer. Priority effects
  * (Bluetooth pairing, battery level) still show over it.
  *
- * Live mode ends with led.live.off.
+ * Live mode ends with led.live.off, and when the host goes away, so a host that crashed can't
+ * leave the keyboard stuck in it.
  *
  * Commands only change RAM. live_flush(), run from the main loop, sends the result once the
  * keyscanner has taken every packet queued before. The SPI tx FIFO drops packets when full, so
@@ -1047,6 +1062,15 @@ void LEDManager::live_end( void )
     live_dirty_layer = false;
     live_dirty_all_layers = false;
     live_dirty_restore = true;
+}
+
+void LEDManager::live_watch( void )
+{
+    /* The host that drove live mode is gone (unplugged, asleep, Bluetooth dropped) */
+    if( LEDLayers.live_is_active() == true && host_connected_now() == false )
+    {
+        live_end();
+    }
 }
 
 void LEDManager::live_flush( void )
@@ -1615,6 +1639,7 @@ void LEDManager::run( void )
 {
     idleleds_machine();
     machine();
+    live_watch();
     live_flush();
 }
 
