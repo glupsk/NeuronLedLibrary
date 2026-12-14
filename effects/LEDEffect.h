@@ -44,6 +44,8 @@ class LEDEffect
 
         LED_EFFECT_TYPE_BATTERY_LEVEL,
         LED_EFFECT_TYPE_BLUETOOTH_PAIRING,
+
+        LED_EFFECT_TYPE_RAIN = 12,      /* Digital rain, drawn by the Neuron (glupsk) */
     } led_effect_type_t;
 
     /* Constructor */
