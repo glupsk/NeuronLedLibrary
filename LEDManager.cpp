@@ -546,6 +546,12 @@ void LEDManager::led_layer_set( kbdapi_led_layer_id_t layer_id )
 {
     LEDLayers.active_layer_id_set( layer_id );
 
+    /* Live updates only refresh the active layer, so bring the new one up to date */
+    if( LEDLayers.live_is_active() == true )
+    {
+        live_dirty_layer = true;
+    }
+
     /* Attempt to activate new layer only if the "Layers led effect type is active" */
     if( led_effect_get_active_type( ) == LEDLayers.type_get() )
     {
