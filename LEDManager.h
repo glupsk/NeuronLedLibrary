@@ -183,6 +183,7 @@ class LEDManager {
     LEDEffect * led_effect_search_type( LEDEffect::led_effect_type_t effect_type );
 
     void led_effect_set_type( LEDEffect::led_effect_type_t effect_type, bool_t prio );
+    void led_effect_id_regular_sync( void );
     void led_effect_set_id( led_effect_id_t id );
     void led_effect_set_next( void );
     void led_effect_set_previous( void );

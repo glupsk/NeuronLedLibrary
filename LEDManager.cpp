@@ -411,9 +411,26 @@ void LEDManager::led_effect_set_type( LEDEffect::led_effect_type_t effect_type, 
     else
     {
         p_LEDEffect = p_led_effect;
+        led_effect_id_regular_sync();
     }
 
     led_effect_activate();
+}
+
+/*
+ * Keep the LED effect key's position in step with the regular effect, so it carries on from there.
+ * Unchanged for an effect that isn't in its list.
+ */
+void LEDManager::led_effect_id_regular_sync( void )
+{
+    for( led_effect_id_t id = 0; id < (led_effect_id_t)LEDEffect_list_regular.size(); id++ )
+    {
+        if( LEDEffect_list_regular[ id ] == p_LEDEffect )
+        {
+            LEDEffect_id_regular = id;
+            return;
+        }
+    }
 }
 
 void LEDManager::led_effect_set_id( led_effect_id_t id )
@@ -541,16 +558,8 @@ void LEDManager::led_effect_toggle( uint8_t index )
         p_toggle_return_effect = p_LEDEffect;
     }
 
-    /* Keep the LED effect key's position in step, so it carries on from here */
-    for( led_effect_id_t id = 0; id < (led_effect_id_t)LEDEffect_list_regular.size(); id++ )
-    {
-        if( LEDEffect_list_regular[ id ] == p_target )
-        {
-            LEDEffect_id_regular = id;
-        }
-    }
-
     p_LEDEffect = p_target;
+    led_effect_id_regular_sync();
     led_effect_activate();
 }
 
