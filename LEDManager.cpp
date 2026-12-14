@@ -28,6 +28,7 @@
 
 #include "LEDEffect-BatteryStatus-Defy.h"
 #include "LEDEffect-Bluetooth-Pairing-Defy.h"
+#include "LEDEffect-Rain.h"
 #include "LEDEffect-Rainbow-Defy.h"
 #include "LEDEffect-SolidColor-Defy.h"
 #include "LEDEffect-Stalker-Defy.h"
@@ -42,6 +43,7 @@ const LEDManager::LEDEffect_list_t LEDManager::LEDEffect_list_regular =
 {
     &LEDLayers, &LEDRainbowEffectDefy, &LEDRainbowWaveEffectDefy, &LEDStalkerDefy,
     &solidRedDefy, &solidGreenDefy, &solidBlueDefy, &solidWhiteDefy, &solidBlackDefy,
+    &LEDRainEffect,
 };
 
 const LEDManager::LEDEffect_list_t LEDManager::LEDEffect_list_specific =
