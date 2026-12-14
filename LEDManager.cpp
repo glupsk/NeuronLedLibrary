@@ -1234,7 +1234,8 @@ void LEDManager::live_flush( void )
 {
     Packet packet{};
 
-    if( live_dirty_palette == false && live_dirty_layer == false && live_dirty_all_layers == false && live_dirty_restore == false )
+    if( live_dirty_palette == false && live_dirty_layer == false && live_dirty_all_layers == false && live_dirty_restore == false &&
+        effect_dirty_restore == false )
     {
         return;
     }
@@ -1245,15 +1246,23 @@ void LEDManager::live_flush( void )
         return;
     }
 
-    if( live_dirty_restore == true )
+    if( live_dirty_restore == true || effect_dirty_restore == true )
     {
+        /*
+         * After live mode, the saved effect still has to be shown. After an effect's RAM colors, the
+         * effect that took over already was: only the layer effect, which draws with these colors,
+         * needs to redraw. Another mode message could restart an animation, or repeat a one-shot
+         * mode message (Bluetooth pairing's). A priority effect redraws the regular one when it ends.
+         */
+        bool_t refresh = ( live_dirty_restore == true || led_effect_get_active_type() == LEDLayers.type_get() ) ? true : false;
+
         live_dirty_restore = false;
+        effect_dirty_restore = false;
 
         packet.header.device = UNKNOWN;
         p_LEDPalette->update_palette( packet );
         LEDLayers.send_all_layers();
-        /* Not over a priority effect, which redraws the regular one when it ends */
-        if( p_LEDEffect_prio == nullptr )
+        if( refresh == true && p_LEDEffect_prio == nullptr )
         {
             led_effect_refresh();
         }
@@ -1289,6 +1298,37 @@ void LEDManager::live_flush( void )
     {
         led_effect_refresh();
     }
+}
+
+/*
+ * Point the palette and the layers at an effect's RAM colors, nullptr for the saved ones. Only takes
+ * effect on the keyscanner after effect_colors_send() or effect_colors_restore().
+ */
+void LEDManager::effect_colors_set( const LEDPalette::effect_colors_t * p_colors, const uint8_t * p_colormap )
+{
+    p_LEDPalette->effect_colors_set( p_colors );
+    LEDLayers.effect_colormap_set( p_colormap );
+}
+
+void LEDManager::effect_colors_send( bool_t palette, bool_t all_layers )
+{
+    if( palette == true )
+    {
+        live_dirty_palette = true;
+    }
+    if( all_layers == true )
+    {
+        live_dirty_all_layers = true;
+    }
+    else
+    {
+        live_dirty_layer = true;
+    }
+}
+
+void LEDManager::effect_colors_restore( void )
+{
+    effect_dirty_restore = true;
 }
 
 kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )

@@ -102,6 +102,15 @@ class LEDManager {
     void led_effect_refresh( void );
     void led_effect_toggle( uint8_t index );
 
+    /*
+     * For LED effects that draw with RAM colors (LEDPalette and LEDLayers effect colors): send the
+     * palette and the active layer's colormap, or every layer's, once the keyscanner has taken what
+     * was queued before. Updates that come faster merge. Restore sends the saved colors back.
+     */
+    void effect_colors_set( const LEDPalette::effect_colors_t * p_colors, const uint8_t * p_colormap );
+    void effect_colors_send( bool_t palette, bool_t all_layers );
+    void effect_colors_restore( void );
+
     void run( void );
 
   private:
@@ -184,6 +193,7 @@ class LEDManager {
     bool_t live_dirty_layer = false;        /* Send the active layer's colormap */
     bool_t live_dirty_all_layers = false;   /* Send every layer's colormap */
     bool_t live_dirty_restore = false;      /* Send the saved palette and colormaps */
+    bool_t effect_dirty_restore = false;    /* The same after an effect's RAM colors (effect_colors_restore) */
     uint32_t live_updates = 0;              /* led.live.* commands received */
     uint32_t live_frames = 0;               /* Updates sent to the keyscanner; less when updates come faster than it takes them */
     void live_begin( void );
