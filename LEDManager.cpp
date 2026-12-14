@@ -504,6 +504,60 @@ void LEDManager::led_effect_reset_prio( void )
 }
 
 /*
+ * A toggle-effect key: switch to regular effect index (its place in LEDEffect_list_regular, 0 = the
+ * layer colors), or back to the effect used before when it is already on. Like the LED effect key,
+ * it only ends live mode when live mode is on, and does nothing while the LEDs are off or a priority
+ * effect (Bluetooth pairing, battery level) holds them.
+ */
+void LEDManager::led_effect_toggle( uint8_t index )
+{
+    if( LEDLayers.live_is_active() == true )
+    {
+        live_end();
+        return;
+    }
+    if( leds_enabled_flag == false || p_LEDEffect_prio != nullptr || index >= LEDEffect_list_regular.size() )
+    {
+        return;
+    }
+
+    LEDEffect * p_target = LEDEffect_list_regular[ index ];
+    if( p_LEDEffect == p_target )
+    {
+        /*
+         * Back to the effect used before, or to the layer colors when there is none or it is the one
+         * showing (e.g. the LED effect key went there since)
+         */
+        p_target = p_toggle_return_effect;
+        if( p_target == nullptr || p_target == p_LEDEffect )
+        {
+            p_target = LEDEffect_list_regular[ 0 ];
+        }
+    }
+    else
+    {
+        p_toggle_return_effect = p_LEDEffect;
+    }
+
+    /* Keep the LED effect key's position in step, so it carries on from here */
+    for( led_effect_id_t id = 0; id < (led_effect_id_t)LEDEffect_list_regular.size(); id++ )
+    {
+        if( LEDEffect_list_regular[ id ] == p_target )
+        {
+            LEDEffect_id_regular = id;
+        }
+    }
+
+    p_LEDEffect = p_target;
+    led_effect_activate();
+}
+
+extern "C" void ledmanager_effect_toggle( uint8_t index )
+{
+    LEDManager.led_effect_toggle( index );
+}
+
+/*
  * Whether a computer is connected. Over Bluetooth, Communications.is_host_connected() stays true from
  * when Bluetooth starts until the keyboard restarts, connected or not, so ask Bluetooth itself there.
  */

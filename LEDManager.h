@@ -100,6 +100,7 @@ class LEDManager {
     void led_effect_set_prio( LEDEffect::led_effect_type_t effect_type );
     void led_effect_reset_prio( void );
     void led_effect_refresh( void );
+    void led_effect_toggle( uint8_t index );
 
     void run( void );
 
@@ -172,6 +173,7 @@ class LEDManager {
 
     /* Live LEDs (led.live.*): colors set from the computer, kept in RAM only */
     LEDEffect * p_live_saved_effect = nullptr; /* Regular LED effect to bring back when live mode ends */
+    LEDEffect * p_toggle_return_effect = nullptr; /* Effect to go back to on the next press of a toggle-effect key */
     bool_t live_over_usb = false;           /* Live mode was started over the USB serial port */
     bool_t live_keep = false;               /* Keep live mode when that port closes (led.live.keep 1) */
     uint64_t live_keys_down = 0;            /* Physical keys down at the last sample, bit = KeyAddr index */
@@ -281,3 +283,6 @@ class LEDManager {
 };
 
 extern class LEDManager LEDManager;
+
+/* For the toggle-effect keys (LEDControlDygma): toggle between the effect in use and regular effect index */
+extern "C" void ledmanager_effect_toggle( uint8_t index );
