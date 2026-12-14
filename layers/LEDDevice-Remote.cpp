@@ -66,6 +66,15 @@ void LEDDeviceRemote::init( uint16_t ledmap_pos )
 void LEDDeviceRemote::update_map( Packet packet )
 {
     uint8_t layer_id;
+
+    for ( layer_id = 0; layer_id < LEDLayers.layers_count_get(); layer_id++ )
+    {
+        update_map_layer( packet, layer_id );
+    }
+}
+
+void LEDDeviceRemote::update_map_layer( Packet packet, uint8_t layer_id )
+{
     uint16_t led_id;
     bool_t message_color_first;
     LEDLayers::LEDLayers_layer_colormap_t * p_layer_colormap;
@@ -75,7 +84,6 @@ void LEDDeviceRemote::update_map( Packet packet )
     // MAX_DATA_SIZE = 28, so max = (28 - 1) * 2 = 54 LEDs
     const uint16_t MAX_LEDS_PER_PACKET = (sizeof(packet.data) - 1) * 2;
 
-    for ( layer_id = 0; layer_id < LEDLayers.layers_count_get(); layer_id++ )
     {
         p_layer_colormap = LEDLayers.layer_colormap_get( layer_id );
         ASSERT_DYGMA( ( (ledmap_pos + led_count) <= p_layer_colormap->size() ), "Current led device map exceeds the full layer colormap space" );
