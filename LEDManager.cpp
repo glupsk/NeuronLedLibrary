@@ -429,6 +429,13 @@ void LEDManager::led_effect_set_id( led_effect_id_t id )
 
 void LEDManager::led_effect_set_next( void )
 {
+    /* The LED effect key (or led.mode next/previous) ends live mode and brings the saved colors back */
+    if( LEDLayers.live_is_active() == true )
+    {
+        live_end();
+        return;
+    }
+
     if( leds_enabled_flag == false )
     {
         return;
@@ -451,6 +458,13 @@ void LEDManager::led_effect_set_next( void )
 
 void LEDManager::led_effect_set_previous( void )
 {
+    /* The LED effect key (or led.mode next/previous) ends live mode and brings the saved colors back */
+    if( LEDLayers.live_is_active() == true )
+    {
+        live_end();
+        return;
+    }
+
     if( leds_enabled_flag == false )
     {
         return;
@@ -919,8 +933,8 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
  * LED effect is the regular effect and the live colormap shows on every layer. Priority effects
  * (Bluetooth pairing, battery level) still show over it.
  *
- * Live mode ends with led.live.off, and when the host goes away, so a host that crashed can't
- * leave the keyboard stuck in it.
+ * Live mode ends with led.live.off, when the host goes away, and when the LED effect key is
+ * pressed, so a host that crashed can't leave the keyboard stuck in it.
  *
  * Commands only change RAM. live_flush(), run from the main loop, sends the result once the
  * keyscanner has taken every packet queued before. The SPI tx FIFO drops packets when full, so
