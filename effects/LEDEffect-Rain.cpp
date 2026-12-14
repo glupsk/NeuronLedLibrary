@@ -547,4 +547,275 @@ void LEDRainEffect::activate( void )
     LEDLayers.activate();
 }
 
+/*
+ * led.rain.color <r> <g> <b>    rain color (default 0 255 65, Matrix green)
+ * led.rain.head <r> <g> <b>     color of each drop's head (default 200 255 200, pale green)
+ * led.rain.bg <r> <g> <b>       background color (default 0 0 0, off)
+ * led.rain.trail <ms>           how long a trail takes to fade out, 50-10000 (default 7500)
+ * led.rain.flash <ms>           how long a key shows the head color when a drop reaches it, 0-2000 (default 120);
+ *                               shorter as typing speeds the rain up, see led.rain.flashtempo
+ * led.rain.speed <keys/s>       average fall speed in keys per second, 0.1-20 (default 0.8); each drop
+ *                               falls up to 50% faster or slower
+ * led.rain.density <x>          how often drops start, 0.1-10 times normal (default 0.5: 1 a second)
+ * led.rain.keys <0|1|2>         a finger key you press: 0 nothing, 1 starts a drop from that key,
+ *                               2 from the top of its column (default 2)
+ * led.rain.tempo <x>            how many times faster the rain falls when you type 1 key a second, 1-24:
+ *                               1 no speed-up (default 2.2, which is 7 times at 5 keys a second). It grows
+ *                               in proportion to the typing speed, to at most 24 times.
+ * led.rain.spawntempo <x>       how much that speed-up also brings background drops more often, a
+ *                               multiplier from 0 to 2: 0 none (the idle pace), 0.5 half, 1 as much as
+ *                               the fall speeds up, 2 twice that (default 2)
+ * led.rain.flashtempo <x>       how much that speed-up also shortens the head flash, a multiplier from 0
+ *                               to 10: 0 none (always led.rain.flash), 1 as much as the fall speeds up, 2
+ *                               twice that (default 0.17: about half as long at 5 keys a second)
+ * led.rain.cooldown <s>         when you type slower or stop: half-life of the extra speed, the seconds
+ *                               it takes to halve, 0.1-60 (default 2); speeding up follows the typing at once.
+ *                               Under about 1 s it acts like 1 s: the typing speed it follows is smoothed
+ *                               over 1.5 s, so it eases off with a half-life of about 1 s itself.
+ * led.rain.hz <n>               frames per second, 1-200 (default 60); the keys show about 85 at most,
+ *                               faster frames merge
+ *
+ * No value: report the setting. A value missing, out of range or not a number changes nothing. The
+ * line is read like led.live.*: never past its end and without waiting for input that isn't there.
+ * Not saved: a restart brings the defaults back.
+ */
+/*
+ * Reads count numbers from min to max off the command line; with hundredths, decimals like 0.5 as
+ * hundredths (50). Returns 0 when there are none (a query), 1 when all are there and in range, -1
+ * otherwise, also when more follow: then the setting stays as it is. Reads the whole line, so none of
+ * it is left for the next command.
+ */
+static int8_t rain_args( uint16_t * p_values, uint8_t count, uint16_t min, uint16_t max, bool_t hundredths = false )
+{
+    bool_t all_valid = true;
+    bool_t valid;
+    uint8_t i;
+
+    LEDManager.command_line_begin();
+    for( i = 0; i < count; i++ )
+    {
+        bool_t more = ( hundredths == true ) ? LEDManager.command_arg_next_hundredths( &p_values[ i ], &valid, max )
+                                             : LEDManager.command_arg_next( &p_values[ i ], &valid, max );
+        if( more == false )
+        {
+            return ( i == 0 ) ? 0 : -1;
+        }
+        if( valid == false || p_values[ i ] < min )
+        {
+            all_valid = false;
+        }
+    }
+    for( uint16_t extra; LEDManager.command_arg_next( &extra, &valid, max ) == true; )
+    {
+        all_valid = false;
+    }
+    return ( all_valid == true ) ? 1 : -1;
+}
+
+/* Reports a decimal setting the way it is typed, to 2 decimals: 1, 0.5, 1.25 */
+static void rain_send_decimal( float value )
+{
+    char text[ 12 ];
+    uint32_t hundredths = (uint32_t)( value * 100.0f + 0.5f );
+    unsigned int whole = (unsigned int)( hundredths / 100 );
+    unsigned int part = (unsigned int)( hundredths % 100 );
+
+    if( part == 0 )
+    {
+        snprintf( text, sizeof( text ), "%u", whole );
+    }
+    else if( part % 10 == 0 )
+    {
+        snprintf( text, sizeof( text ), "%u.%u", whole, part / 10 );
+    }
+    else
+    {
+        snprintf( text, sizeof( text ), "%u.%02u", whole, part );
+    }
+    ::Focus.send( text );
+}
+
+kbdapi_event_result_t LEDRainEffect::command_process( const char * p_command )
+{
+    const char * p_sub;
+    uint8_t * p_color = nullptr;
+    uint16_t values[ 3 ];
+    int8_t args;
+
+    if( ::Focus.handleHelp( p_command, "led.rain.color\nled.rain.head\nled.rain.bg\nled.rain.trail\nled.rain.flash\n"
+                                       "led.rain.speed\nled.rain.density\nled.rain.keys\nled.rain.tempo\nled.rain.spawntempo\nled.rain.flashtempo\nled.rain.cooldown\nled.rain.hz" ) )
+    {
+        return KBDAPI_EVENT_RESULT_IGNORED;
+    }
+    if( strncmp( p_command, "led.rain.", 9 ) != 0 )
+    {
+        return KBDAPI_EVENT_RESULT_IGNORED;
+    }
+    p_sub = p_command + 9;
+
+    if( strcmp( p_sub, "color" ) == 0 )
+    {
+        p_color = settings.color;
+    }
+    else if( strcmp( p_sub, "head" ) == 0 )
+    {
+        p_color = settings.head;
+    }
+    else if( strcmp( p_sub, "bg" ) == 0 )
+    {
+        p_color = settings.bg;
+    }
+
+    if( p_color != nullptr )
+    {
+        args = rain_args( values, 3, 0, 255 );
+        if( args == 0 )
+        {
+            ::Focus.send( p_color[ 0 ], p_color[ 1 ], p_color[ 2 ] );
+        }
+        else if( args == 1 )
+        {
+            p_color[ 0 ] = (uint8_t)values[ 0 ];
+            p_color[ 1 ] = (uint8_t)values[ 1 ];
+            p_color[ 2 ] = (uint8_t)values[ 2 ];
+            palette_build();
+            if( shown == true )
+            {
+                LEDManager.effect_colors_send( true, false );
+            }
+        }
+    }
+    else if( strcmp( p_sub, "trail" ) == 0 )
+    {
+        args = rain_args( values, 1, 50, 10000 );
+        if( args == 0 )
+        {
+            ::Focus.send( settings.trail_ms );
+        }
+        else if( args == 1 )
+        {
+            settings.trail_ms = values[ 0 ];
+        }
+    }
+    else if( strcmp( p_sub, "flash" ) == 0 )
+    {
+        args = rain_args( values, 1, 0, 2000 );
+        if( args == 0 )
+        {
+            ::Focus.send( settings.flash_ms );
+        }
+        else if( args == 1 )
+        {
+            settings.flash_ms = values[ 0 ];
+        }
+    }
+    else if( strcmp( p_sub, "speed" ) == 0 )
+    {
+        args = rain_args( values, 1, 10, 2000, true );
+        if( args == 0 )
+        {
+            rain_send_decimal( settings.speed );
+        }
+        else if( args == 1 )
+        {
+            settings.speed = values[ 0 ] / 100.0f;
+        }
+    }
+    else if( strcmp( p_sub, "density" ) == 0 )
+    {
+        args = rain_args( values, 1, 10, 1000, true );
+        if( args == 0 )
+        {
+            rain_send_decimal( settings.density );
+        }
+        else if( args == 1 )
+        {
+            float density = values[ 0 ] / 100.0f;
+
+            /* The wait for the next drop was set at the old pace: scale it, so the new one starts now */
+            spawn_in *= settings.density / density;
+            settings.density = density;
+        }
+    }
+    else if( strcmp( p_sub, "keys" ) == 0 )
+    {
+        args = rain_args( values, 1, 0, 2 );
+        if( args == 0 )
+        {
+            ::Focus.send( (unsigned int)settings.keys );
+        }
+        else if( args == 1 )
+        {
+            settings.keys = (keys_mode_t)values[ 0 ];
+        }
+    }
+    else if( strcmp( p_sub, "tempo" ) == 0 )
+    {
+        args = rain_args( values, 1, 100, 2400, true );
+        if( args == 0 )
+        {
+            rain_send_decimal( settings.tempo );
+        }
+        else if( args == 1 )
+        {
+            settings.tempo = values[ 0 ] / 100.0f;
+        }
+    }
+    else if( strcmp( p_sub, "spawntempo" ) == 0 )
+    {
+        args = rain_args( values, 1, 0, 200, true );
+        if( args == 0 )
+        {
+            rain_send_decimal( settings.spawn_tempo );
+        }
+        else if( args == 1 )
+        {
+            settings.spawn_tempo = values[ 0 ] / 100.0f;
+        }
+    }
+    else if( strcmp( p_sub, "flashtempo" ) == 0 )
+    {
+        args = rain_args( values, 1, 0, 1000, true );
+        if( args == 0 )
+        {
+            rain_send_decimal( settings.flash_tempo );
+        }
+        else if( args == 1 )
+        {
+            settings.flash_tempo = values[ 0 ] / 100.0f;
+        }
+    }
+    else if( strcmp( p_sub, "cooldown" ) == 0 )
+    {
+        args = rain_args( values, 1, 10, 6000, true );
+        if( args == 0 )
+        {
+            rain_send_decimal( settings.cooldown );
+        }
+        else if( args == 1 )
+        {
+            settings.cooldown = values[ 0 ] / 100.0f;
+        }
+    }
+    else if( strcmp( p_sub, "hz" ) == 0 )
+    {
+        args = rain_args( values, 1, 1, 200 );
+        if( args == 0 )
+        {
+            ::Focus.send( settings.hz );
+        }
+        else if( args == 1 )
+        {
+            settings.hz = (uint8_t)values[ 0 ];
+            timer_stop();       /* run() starts it again at the new rate */
+        }
+    }
+    else
+    {
+        return KBDAPI_EVENT_RESULT_IGNORED;
+    }
+
+    return KBDAPI_EVENT_RESULT_CONSUMED;
+}
+
 class LEDRainEffect LEDRainEffect;

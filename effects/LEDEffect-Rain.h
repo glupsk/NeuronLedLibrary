@@ -35,6 +35,9 @@ class LEDRainEffect : public LEDEffect
     void end() final;
     void run() final;
 
+    /* led.rain.* settings, kept in RAM only */
+    kbdapi_event_result_t command_process( const char * p_command );
+
     /* What a finger key you press does */
     typedef enum : uint8_t
     {
