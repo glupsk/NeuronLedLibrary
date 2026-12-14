@@ -111,6 +111,15 @@ class LEDManager {
     void effect_colors_send( bool_t palette, bool_t all_layers );
     void effect_colors_restore( void );
 
+    /*
+     * For other led.* commands: read the numbers of the command line the way led.live.* does, never
+     * past its end and without blocking (see arg_next in LEDManager.cpp). Begin once per command.
+     */
+    static void command_line_begin( void );
+    static bool_t command_arg_next( uint16_t * p_value, bool_t * p_valid, uint16_t max );
+    /* A decimal number like 0.5 or 2, as hundredths (50, 200), max included */
+    static bool_t command_arg_next_hundredths( uint16_t * p_value, bool_t * p_valid, uint16_t max );
+
     void run( void );
 
   private:

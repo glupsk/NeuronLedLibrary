@@ -1073,20 +1073,23 @@ static int live_peek( Stream & serial )
 }
 
 /*
- * Reads the next argument of a live command: an unsigned decimal number. Unlike Focus.read()
+ * Reads the next argument of a command line: an unsigned decimal number. Unlike Focus.read()
  * (Stream::parseInt, which skips newlines and returns 0 on timeout), it never reads past the end
  * of the line and waits at most 50 ms for input that isn't there. A trailing space or CR, a wrong
  * argument count or a missing newline therefore can't make a command loop or block the keyboard.
- * Returns false at the end of the line. A token that is not a number from 0 to 255 is consumed
- * and reported with *p_valid = false, and so is one that input stopped in the middle of: "128"
- * cut off after "12" must not count as 12.
+ * Returns false at the end of the line. With decimals > 0 it takes a decimal point and up to that
+ * many digits after it, and returns the number times 10^decimals ("0.5" with 2 decimals: 50). A
+ * token that is not a number from 0 to max is consumed and reported with *p_valid = false, and so is
+ * one that input stopped in the middle of: "1.5" cut off after "1" must not count as 1.
  */
-static bool_t live_arg_next( uint8_t * p_value, bool_t * p_valid )
+static bool_t arg_next( uint16_t * p_value, bool_t * p_valid, uint16_t max, uint8_t decimals = 0 )
 {
     Stream & serial = kaleidoscope::Runtime.serialPort();
-    uint16_t value = 0;
+    uint32_t value = 0;
     bool_t valid = true;
     bool_t digits = false;
+    bool_t point = false;
+    uint8_t fraction = 0;
     int c;
 
     for( c = live_peek( serial ); c == ' ' || c == '\t' || c == '\r'; c = live_peek( serial ) )
@@ -1101,10 +1104,18 @@ static bool_t live_arg_next( uint8_t * p_value, bool_t * p_valid )
     for( c = live_peek( serial ); c >= 0 && c != ' ' && c != '\t' && c != '\r' && c != '\n'; c = live_peek( serial ) )
     {
         serial.read();
-        if( c >= '0' && c <= '9' && value <= 255 )
+        if( c >= '0' && c <= '9' && value <= max && ( point == false || fraction < decimals ) )
         {
             value = value * 10 + ( c - '0' );
             digits = true;
+            if( point == true )
+            {
+                fraction++;
+            }
+        }
+        else if( c == '.' && point == false && decimals > 0 )
+        {
+            point = true;
         }
         else
         {
@@ -1115,10 +1126,42 @@ static bool_t live_arg_next( uint8_t * p_value, bool_t * p_valid )
     {
         valid = false;
     }
+    for( ; fraction < decimals; fraction++ )
+    {
+        value *= 10;
+    }
 
-    *p_valid = ( valid == true && digits == true && value <= 255 ) ? true : false;
+    *p_valid = ( valid == true && digits == true && value <= max ) ? true : false;
+    *p_value = (uint16_t)value;
+    return true;
+}
+
+/* An argument of a live command, 0-255 */
+static bool_t live_arg_next( uint8_t * p_value, bool_t * p_valid )
+{
+    uint16_t value;
+
+    if( arg_next( &value, p_valid, 255 ) == false )
+    {
+        return false;
+    }
     *p_value = (uint8_t)value;
     return true;
+}
+
+void LEDManager::command_line_begin( void )
+{
+    live_line_start_ms = millis();
+}
+
+bool_t LEDManager::command_arg_next( uint16_t * p_value, bool_t * p_valid, uint16_t max )
+{
+    return arg_next( p_value, p_valid, max );
+}
+
+bool_t LEDManager::command_arg_next_hundredths( uint16_t * p_value, bool_t * p_valid, uint16_t max )
+{
+    return arg_next( p_value, p_valid, max, 2 );
 }
 
 void LEDManager::live_begin( void )
