@@ -174,6 +174,8 @@ class LEDManager {
     LEDEffect * p_live_saved_effect = nullptr; /* Regular LED effect to bring back when live mode ends */
     bool_t live_over_usb = false;           /* Live mode was started over the USB serial port */
     bool_t live_keep = false;               /* Keep live mode when that port closes (led.live.keep 1) */
+    uint64_t live_keys_down = 0;            /* Physical keys down at the last sample, bit = KeyAddr index */
+    uint64_t live_keys_new = 0;             /* Physical keys pressed since the host last asked */
     bool_t live_dirty_palette = false;      /* Send the palette */
     bool_t live_dirty_layer = false;        /* Send the active layer's colormap */
     bool_t live_dirty_all_layers = false;   /* Send every layer's colormap */
@@ -184,6 +186,7 @@ class LEDManager {
     void live_end( void );
     void live_flush( void );
     void live_watch( void );
+    void live_keys_sample( void );
     kbdapi_event_result_t command_live_process( const char * p_command );
     kbdapi_event_result_t command_idleleds_process( const char * p_command );
 

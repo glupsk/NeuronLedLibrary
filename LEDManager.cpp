@@ -1080,6 +1080,8 @@ void LEDManager::live_end( void )
     p_LEDPalette->live_end();
     LEDLayers.live_end();
     live_keep = false;
+    live_keys_down = 0;
+    live_keys_new = 0;
 
     if( p_live_saved_effect != nullptr )
     {
@@ -1115,6 +1117,33 @@ void LEDManager::live_watch( void )
     {
         live_end();
     }
+}
+
+/*
+ * While live mode is on, note the physical keys that went down since the last sample, straight from
+ * the key matrix: before Superkeys, Qukeys or layers change what the key does, so the host can light
+ * up the key that was pressed. Runs every loop round; key reports from the keyscanner wake the loop.
+ */
+void LEDManager::live_keys_sample( void )
+{
+    static_assert( KeyAddr::upper_limit <= 64, "live_keys_down and live_keys_new have a bit for each key" );
+    uint64_t down = 0;
+
+    if( LEDLayers.live_is_active() == false )
+    {
+        return;
+    }
+
+    for( auto key_addr : KeyAddr::all() )
+    {
+        if( kaleidoscope::Runtime.device().isKeyswitchPressed( key_addr ) )
+        {
+            down |= 1ULL << key_addr.toInt();
+        }
+    }
+
+    live_keys_new |= down & ~live_keys_down;
+    live_keys_down = down;
 }
 
 void LEDManager::live_flush( void )
@@ -1715,6 +1744,7 @@ void LEDManager::run( void )
     idleleds_machine();
     machine();
     live_watch();
+    live_keys_sample();
     live_flush();
 }
 
