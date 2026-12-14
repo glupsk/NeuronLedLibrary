@@ -176,6 +176,8 @@ class LEDManager {
     bool_t live_dirty_layer = false;        /* Send the active layer's colormap */
     bool_t live_dirty_all_layers = false;   /* Send every layer's colormap */
     bool_t live_dirty_restore = false;      /* Send the saved palette and colormaps */
+    uint32_t live_updates = 0;              /* led.live.* commands received */
+    uint32_t live_frames = 0;               /* Updates sent to the keyscanner; less when updates come faster than it takes them */
     void live_begin( void );
     void live_end( void );
     void live_flush( void );

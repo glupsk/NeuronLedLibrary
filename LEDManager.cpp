@@ -898,6 +898,7 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
  * led.live.keys <led> <id> [<led> <id> ...]                  point LEDs 0-55 at palette colors
  * led.live.map <id0> <id1> ... <id55>                        palette color of every LED, in LED order
  * led.live.off                                               back to the saved palette and colormap
+ * led.live.stats                                             <commands> <updates sent> <packets queued>
  *
  * The first live command copies the saved palette and the active layer's colormap into RAM, so
  * whatever it doesn't change keeps its color. Nothing is written to flash. While live, the layer
@@ -1083,6 +1084,7 @@ void LEDManager::live_flush( void )
     live_dirty_palette = false;
     live_dirty_layer = false;
     live_dirty_all_layers = false;
+    live_frames++;
 
     /*
      * The keyscanner only redraws on MODE_LED: palette and colormap packets alone change nothing
@@ -1101,7 +1103,7 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
     uint8_t value;
     bool_t valid;
 
-    if ( ::Focus.handleHelp( p_command, "led.live.palette\nled.live.keys\nled.live.map\nled.live.off" ) )
+    if ( ::Focus.handleHelp( p_command, "led.live.palette\nled.live.keys\nled.live.map\nled.live.off\nled.live.stats" ) )
         return KBDAPI_EVENT_RESULT_IGNORED;
 
     if ( strncmp( p_command, "led.live.", 9 ) != 0 )
@@ -1112,6 +1114,12 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
     if ( strcmp( p_sub, "off" ) == 0 )
     {
         live_end();
+        return KBDAPI_EVENT_RESULT_CONSUMED;
+    }
+
+    if ( strcmp( p_sub, "stats" ) == 0 )
+    {
+        ::Focus.send( (unsigned long)live_updates, (unsigned long)live_frames, (unsigned int)spiport_tx_pending() );
         return KBDAPI_EVENT_RESULT_CONSUMED;
     }
 
@@ -1224,6 +1232,8 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
     {
         return KBDAPI_EVENT_RESULT_IGNORED;
     }
+
+    live_updates++;
 
     /* Count as activity, like a key press: wake idle LEDs and restart their timeout */
     if ( idleleds_state == IDLELEDS_STATE_OFF )
