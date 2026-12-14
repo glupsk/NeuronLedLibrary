@@ -44,6 +44,12 @@ class LEDPalette
     void update_palette_piece( Packet &packet, uint8_t color_id, uint8_t color_cnt );
     void update_palette( Packet &packet );
 
+    /* Live palette: kept in RAM only and sent instead of the saved palette while active */
+    void live_begin( void );
+    void live_end( void );
+    void live_color_set( uint8_t color_id, const uint8_t * p_color );
+    uint8_t color_size_get( void ) { return color_size; }
+
   protected:
     static constexpr uint8_t color_size_max = 4;          /* Maximum size of color currently supported */
     static constexpr uint8_t palette_color_cnt = 16;      /* The number of colors in the palette. Currently fixed to 16 due to the 4-bit color id nature */
@@ -55,6 +61,8 @@ class LEDPalette
   private:
 
     uint8_t color_size = 0;
+    bool_t live_active = false;
+    uint8_t live_colors[ palette_color_cnt ][ color_size_max ];
 
     /* Command processing */
     void command_report_color( uint8_t color_id );
