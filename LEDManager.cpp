@@ -932,7 +932,7 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
  * led.live.keys <led> <id> [<led> <id> ...]                  point LEDs 0-55 at palette colors
  * led.live.map <id0> <id1> ... <id55>                        palette color of every LED, in LED order
  * led.live.off                                               back to the saved palette and colormap
- * led.live.stats                                             <commands> <updates sent> <packets queued>
+ * led.live.stats                                             <commands> <updates sent> <packets queued> <live on>
  *
  * The first live command copies the saved palette and the active layer's colormap into RAM, so
  * whatever it doesn't change keeps its color. Nothing is written to flash. While live, the layer
@@ -1190,7 +1190,8 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
 
     if ( strcmp( p_sub, "stats" ) == 0 )
     {
-        ::Focus.send( (unsigned long)live_updates, (unsigned long)live_frames, (unsigned int)spiport_tx_pending() );
+        ::Focus.send( (unsigned long)live_updates, (unsigned long)live_frames, (unsigned int)spiport_tx_pending(),
+                      (unsigned int)( LEDLayers.live_is_active() == true ? 1 : 0 ) );
         return KBDAPI_EVENT_RESULT_CONSUMED;
     }
 
