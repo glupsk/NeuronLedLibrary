@@ -569,6 +569,9 @@ kbdapi_event_result_t LEDManager::kbdif_command_event_cb( void * p_instance, con
     LEDManager * p_LEDManager = ( LEDManager *)p_instance;
     kbdapi_event_result_t result = KBDAPI_EVENT_RESULT_IGNORED;
 
+    result = p_LEDManager->command_live_process( p_command );
+    EXIT_IF_KBDAPI_NOT_IGNORED( result );
+
     result = p_LEDManager->command_led_process( p_command );
     EXIT_IF_KBDAPI_NOT_IGNORED( result );
 
@@ -883,6 +886,351 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
             break;
         }
     }
+
+    return KBDAPI_EVENT_RESULT_CONSUMED;
+}
+
+/****************************************************/
+/*                    Live LEDs                     */
+/****************************************************/
+/*
+ * led.live.palette <id> <r> <g> <b> [<id> <r> <g> <b> ...]   set palette colors 0-15
+ * led.live.keys <led> <id> [<led> <id> ...]                  point LEDs 0-55 at palette colors
+ * led.live.map <id0> <id1> ... <id55>                        palette color of every LED, in LED order
+ * led.live.off                                               back to the saved palette and colormap
+ *
+ * The first live command copies the saved palette and the active layer's colormap into RAM, so
+ * whatever it doesn't change keeps its color. Nothing is written to flash. While live, the layer
+ * LED effect is the regular effect and the live colormap shows on every layer. Priority effects
+ * (Bluetooth pairing, battery level) still show over it.
+ *
+ * Live mode ends with led.live.off.
+ *
+ * Commands only change RAM. live_flush(), run from the main loop, sends the result once the
+ * keyscanner has taken every packet queued before. The SPI tx FIFO drops packets when full, so
+ * sending at the rate commands arrive would lose colors; this way updates that come too fast are
+ * merged and the latest state always arrives.
+ */
+extern "C" uint16_t spiport_tx_pending( void );
+
+/*
+ * peek() that waits up to 50 ms for more input. Input only moves into the receive FIFO when yield()
+ * runs TinyUSB (USB serial: available() calls it when the FIFO is empty) or the Bluetooth event
+ * handler (Bluetooth: available() doesn't), so a line longer than one packet is still arriving while
+ * the command is parsed.
+ */
+static int live_peek( Stream & serial )
+{
+    int c = serial.peek();
+    uint32_t start;
+
+    if( c >= 0 )
+    {
+        return c;
+    }
+
+    start = millis();
+    while( millis() - start < 50 )
+    {
+        if( serial.available() > 0 )
+        {
+            return serial.peek();
+        }
+        yield();
+    }
+    return -1;
+}
+
+/*
+ * Reads the next argument of a live command: an unsigned decimal number. Unlike Focus.read()
+ * (Stream::parseInt, which skips newlines and returns 0 on timeout), it never reads past the end
+ * of the line and waits at most 50 ms for input that isn't there. A trailing space or CR, a wrong
+ * argument count or a missing newline therefore can't make a command loop or block the keyboard.
+ * Returns false at the end of the line. A token that is not a number from 0 to 255 is consumed
+ * and reported with *p_valid = false, and so is one that input stopped in the middle of: "128"
+ * cut off after "12" must not count as 12.
+ */
+static bool_t live_arg_next( uint8_t * p_value, bool_t * p_valid )
+{
+    Stream & serial = kaleidoscope::Runtime.serialPort();
+    uint16_t value = 0;
+    bool_t valid = true;
+    bool_t digits = false;
+    int c;
+
+    for( c = live_peek( serial ); c == ' ' || c == '\t' || c == '\r'; c = live_peek( serial ) )
+    {
+        serial.read();
+    }
+    if( c < 0 || c == '\n' )
+    {
+        return false;
+    }
+
+    for( c = live_peek( serial ); c >= 0 && c != ' ' && c != '\t' && c != '\r' && c != '\n'; c = live_peek( serial ) )
+    {
+        serial.read();
+        if( c >= '0' && c <= '9' && value <= 255 )
+        {
+            value = value * 10 + ( c - '0' );
+            digits = true;
+        }
+        else
+        {
+            valid = false;
+        }
+    }
+    if( c < 0 )
+    {
+        valid = false;
+    }
+
+    *p_valid = ( valid == true && digits == true && value <= 255 ) ? true : false;
+    *p_value = (uint8_t)value;
+    return true;
+}
+
+void LEDManager::live_begin( void )
+{
+    if( LEDLayers.live_is_active() == true )
+    {
+        return;
+    }
+
+    p_LEDPalette->live_begin();
+    LEDLayers.live_begin();
+
+    /*
+     * Show the layer effect. Kept as the regular effect, not a priority one, so Bluetooth pairing
+     * and battery level can still take the LEDs and give them back.
+     */
+    p_live_saved_effect = p_LEDEffect;
+    p_LEDEffect = &LEDLayers;
+
+    /* Every layer shows the live colormap from now on. Also covers a restore that was still waiting. */
+    live_dirty_restore = false;
+    live_dirty_palette = true;
+    live_dirty_all_layers = true;
+}
+
+void LEDManager::live_end( void )
+{
+    if( LEDLayers.live_is_active() == false )
+    {
+        return;
+    }
+
+    p_LEDPalette->live_end();
+    LEDLayers.live_end();
+
+    if( p_live_saved_effect != nullptr )
+    {
+        p_LEDEffect = p_live_saved_effect;
+        p_live_saved_effect = nullptr;
+    }
+
+    live_dirty_palette = false;
+    live_dirty_layer = false;
+    live_dirty_all_layers = false;
+    live_dirty_restore = true;
+}
+
+void LEDManager::live_flush( void )
+{
+    Packet packet{};
+
+    if( live_dirty_palette == false && live_dirty_layer == false && live_dirty_all_layers == false && live_dirty_restore == false )
+    {
+        return;
+    }
+
+    /* Wait until the keyscanner has taken everything queued before */
+    if( spiport_tx_pending() != 0 )
+    {
+        return;
+    }
+
+    if( live_dirty_restore == true )
+    {
+        live_dirty_restore = false;
+
+        packet.header.device = UNKNOWN;
+        p_LEDPalette->update_palette( packet );
+        LEDLayers.send_all_layers();
+        /* Not over a priority effect, which redraws the regular one when it ends */
+        if( p_LEDEffect_prio == nullptr )
+        {
+            led_effect_refresh();
+        }
+        return;
+    }
+
+    if( live_dirty_palette == true )
+    {
+        packet.header.device = UNKNOWN;
+        p_LEDPalette->update_palette( packet );
+    }
+
+    if( live_dirty_all_layers == true )
+    {
+        LEDLayers.send_all_layers();
+    }
+    else if( live_dirty_layer == true )
+    {
+        LEDLayers.send_layer( LEDLayers.active_layer_id_get() );
+    }
+
+    live_dirty_palette = false;
+    live_dirty_layer = false;
+    live_dirty_all_layers = false;
+
+    /*
+     * The keyscanner only redraws on MODE_LED: palette and colormap packets alone change nothing
+     * on the keys (tried in ledlive7). Not over a priority effect (Bluetooth pairing, battery level):
+     * its mode message would restart it every frame. It redraws the new colors when it ends.
+     */
+    if( p_LEDEffect_prio == nullptr )
+    {
+        led_effect_refresh();
+    }
+}
+
+kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
+{
+    const char * p_sub;
+    uint8_t value;
+    bool_t valid;
+
+    if ( ::Focus.handleHelp( p_command, "led.live.palette\nled.live.keys\nled.live.map\nled.live.off" ) )
+        return KBDAPI_EVENT_RESULT_IGNORED;
+
+    if ( strncmp( p_command, "led.live.", 9 ) != 0 )
+        return KBDAPI_EVENT_RESULT_IGNORED;
+
+    p_sub = p_command + 9;
+
+    if ( strcmp( p_sub, "off" ) == 0 )
+    {
+        live_end();
+        return KBDAPI_EVENT_RESULT_CONSUMED;
+    }
+
+    /*
+     * Parse the whole line first and only enter live mode when it holds something valid. Groups with
+     * a bad value and a trailing incomplete group are skipped.
+     */
+    if ( strcmp( p_sub, "palette" ) == 0 )
+    {
+        const uint8_t group_size = 1 + p_LEDPalette->color_size_get();
+        uint8_t entries[ 16 ][ 5 ];
+        uint8_t entry_cnt = 0;
+        uint8_t group[ 5 ];
+        uint8_t n = 0;
+        bool_t group_valid = true;
+
+        while ( live_arg_next( &value, &valid ) == true )
+        {
+            group[ n++ ] = value;
+            group_valid = ( group_valid == true && valid == true ) ? true : false;
+            if ( n == group_size )
+            {
+                if ( group_valid == true && group[0] < 16 && entry_cnt < 16 )
+                {
+                    memcpy( entries[ entry_cnt++ ], group, group_size );
+                }
+                n = 0;
+                group_valid = true;
+            }
+        }
+        if ( entry_cnt == 0 )
+        {
+            return KBDAPI_EVENT_RESULT_CONSUMED;
+        }
+
+        live_begin();
+        for ( uint8_t i = 0; i < entry_cnt; i++ )
+        {
+            p_LEDPalette->live_color_set( entries[i][0], &entries[i][1] );
+        }
+        live_dirty_palette = true;
+    }
+    else if ( strcmp( p_sub, "keys" ) == 0 )
+    {
+        uint8_t pairs[ APP_LEDS_CNT ][ 2 ];
+        uint8_t pair_cnt = 0;
+        uint8_t pair[ 2 ];
+        uint8_t n = 0;
+        bool_t pair_valid = true;
+
+        while ( live_arg_next( &value, &valid ) == true )
+        {
+            pair[ n++ ] = value;
+            pair_valid = ( pair_valid == true && valid == true ) ? true : false;
+            if ( n == 2 )
+            {
+                if ( pair_valid == true && pair[0] < APP_LEDS_CNT && pair[1] < 16 && pair_cnt < APP_LEDS_CNT )
+                {
+                    pairs[ pair_cnt ][0] = pair[0];
+                    pairs[ pair_cnt ][1] = pair[1];
+                    pair_cnt++;
+                }
+                n = 0;
+                pair_valid = true;
+            }
+        }
+        if ( pair_cnt == 0 )
+        {
+            return KBDAPI_EVENT_RESULT_CONSUMED;
+        }
+
+        live_begin();
+        for ( uint8_t i = 0; i < pair_cnt; i++ )
+        {
+            LEDLayers.live_led_set( pairs[i][0], pairs[i][1] );
+        }
+        live_dirty_layer = true;
+    }
+    else if ( strcmp( p_sub, "map" ) == 0 )
+    {
+        uint8_t map[ APP_LEDS_CNT ];
+        uint16_t led_cnt = 0;
+        bool_t any_valid = false;
+
+        while ( live_arg_next( &value, &valid ) == true )
+        {
+            if ( led_cnt < APP_LEDS_CNT )
+            {
+                /* 0xFF marks an LED to leave as it is */
+                map[ led_cnt++ ] = ( valid == true && value < 16 ) ? value : 0xFF;
+                any_valid = ( any_valid == true || ( valid == true && value < 16 ) ) ? true : false;
+            }
+        }
+        if ( any_valid == false )
+        {
+            return KBDAPI_EVENT_RESULT_CONSUMED;
+        }
+
+        live_begin();
+        for ( uint16_t led_id = 0; led_id < led_cnt; led_id++ )
+        {
+            if ( map[ led_id ] != 0xFF )
+            {
+                LEDLayers.live_led_set( led_id, map[ led_id ] );
+            }
+        }
+        live_dirty_layer = true;
+    }
+    else
+    {
+        return KBDAPI_EVENT_RESULT_IGNORED;
+    }
+
+    /* Count as activity, like a key press: wake idle LEDs and restart their timeout */
+    if ( idleleds_state == IDLELEDS_STATE_OFF )
+    {
+        leds_enable();
+    }
+    idleleds_reset_timer();
 
     return KBDAPI_EVENT_RESULT_CONSUMED;
 }
@@ -1243,6 +1591,7 @@ void LEDManager::run( void )
 {
     idleleds_machine();
     machine();
+    live_flush();
 }
 
 class LEDManager LEDManager;

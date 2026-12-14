@@ -169,6 +169,17 @@ class LEDManager {
     void led_layer_set( kbdapi_led_layer_id_t layer_id );
 
     kbdapi_event_result_t command_led_process( const char * p_command );
+
+    /* Live LEDs (led.live.*): colors set from the computer, kept in RAM only */
+    LEDEffect * p_live_saved_effect = nullptr; /* Regular LED effect to bring back when live mode ends */
+    bool_t live_dirty_palette = false;      /* Send the palette */
+    bool_t live_dirty_layer = false;        /* Send the active layer's colormap */
+    bool_t live_dirty_all_layers = false;   /* Send every layer's colormap */
+    bool_t live_dirty_restore = false;      /* Send the saved palette and colormaps */
+    void live_begin( void );
+    void live_end( void );
+    void live_flush( void );
+    kbdapi_event_result_t command_live_process( const char * p_command );
     kbdapi_event_result_t command_idleleds_process( const char * p_command );
 
 
