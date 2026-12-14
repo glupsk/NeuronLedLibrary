@@ -176,6 +176,7 @@ class LEDManager {
     bool_t live_keep = false;               /* Keep live mode when that port closes (led.live.keep 1) */
     uint64_t live_keys_down = 0;            /* Physical keys down at the last sample, bit = KeyAddr index */
     uint64_t live_keys_new = 0;             /* Physical keys pressed since the host last asked */
+    int16_t live_brightness = -1;           /* Backlight brightness while live (led.live.brightness), -1 = the saved one */
     bool_t live_dirty_palette = false;      /* Send the palette */
     bool_t live_dirty_layer = false;        /* Send the active layer's colormap */
     bool_t live_dirty_all_layers = false;   /* Send every layer's colormap */

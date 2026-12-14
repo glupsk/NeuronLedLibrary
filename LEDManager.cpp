@@ -731,6 +731,12 @@ void LEDManager::comks_update_brightness( void )
         p_message->backlight_brightness = p_brightness_conf->wireless_backlight;
         p_message->underglow_brightness = p_brightness_conf->wireless_underglow;
     }
+
+    /* A brightness set for live mode only, never saved */
+    if ( leds_enabled_flag == true && LEDLayers.live_is_active() == true && live_brightness >= 0 )
+    {
+        p_message->backlight_brightness = (uint8_t)live_brightness;
+    }
     p_message->brightness_led_effect = brightness_led_effect;
     p_message->take_control = brightness_take_control;
     packet.header.device = UNKNOWN;
@@ -1083,6 +1089,13 @@ void LEDManager::live_end( void )
     live_keep = false;
     live_keys_down = 0;
     live_keys_new = 0;
+
+    /* Back to the saved brightness */
+    if( live_brightness >= 0 )
+    {
+        live_brightness = -1;
+        update_brightness( LEDManager::BRIGHTNESS_LED_EFFECT_NONE, true );
+    }
 
     if( p_live_saved_effect != nullptr )
     {
