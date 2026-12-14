@@ -187,6 +187,11 @@ void LEDLayers::update_map_underglow( Packet packet )
 
 uint8_t LEDLayers::led_color_get( uint8_t layer_id, uint16_t layer_led_id )
 {
+    if ( live_active == true )
+    {
+        return live_colormap[ layer_led_id ];
+    }
+
     uint16_t led_pos = LED_POS( layer_id, layer_led_id );
     uint16_t colormap_dicolor_pos = COLORMAP_DICOLOR_POS( layer_id, layer_led_id );
     const colormap_dicolor_t * p_dicolor;
@@ -314,6 +319,42 @@ kbdapi_event_result_t LEDLayers::command_process( const char * p_command )
 /****************************************************/
 /*                   Config Memory                  */
 /****************************************************/
+
+void LEDLayers::live_begin( void )
+{
+    uint16_t led_id;
+    uint8_t layer_id = led_mode.layer;
+
+    if ( live_active == true )
+    {
+        return;
+    }
+
+    /* Start from what the active layer shows now */
+    if ( layer_id >= APP_LAYERS_CNT )
+    {
+        layer_id = 0;
+    }
+    for ( led_id = 0; led_id < APP_LEDS_CNT; led_id++ )
+    {
+        live_colormap[ led_id ] = led_color_get( layer_id, led_id );
+    }
+
+    live_active = true;
+}
+
+void LEDLayers::live_end( void )
+{
+    live_active = false;
+}
+
+void LEDLayers::live_led_set( uint16_t led_id, uint8_t color_id )
+{
+    if ( led_id < APP_LEDS_CNT && color_id < 16 )
+    {
+        live_colormap[ led_id ] = color_id;
+    }
+}
 
 void LEDLayers::cfgmem_dicolor_save( uint16_t dicolor_id, colormap_dicolor_t * p_dicolor )
 {

@@ -81,12 +81,23 @@ class LEDLayers : public LEDEffect,
     /* Command processing (external configuration) */
     kbdapi_event_result_t command_process( const char * p_command );
 
+    /*
+     * Live colormap: kept in RAM only and shown on every layer instead of the saved colormap
+     * while active. Set from the computer with the led.live.* commands.
+     */
+    void live_begin( void );
+    void live_end( void );
+    bool_t live_is_active( void ) { return live_active; }
+    void live_led_set( uint16_t led_id, uint8_t color_id );
+
   private:
     const colormap_config_t * p_colormap_conf = nullptr;
 
     const LEDDevice_list_t * p_LEDDevice_list;
 
     LEDLayers_layer_colormap_t layer_colormap;      /* Colormap variable used for providing the layer colors outside of the module */
+    bool_t live_active = false;
+    uint8_t live_colormap[ APP_LEDS_CNT ];
 
     LEDDevice * led_device_bl_get( Communications_protocol::Devices com_device );
     LEDDevice * led_device_ug_get( Communications_protocol::Devices com_device );
