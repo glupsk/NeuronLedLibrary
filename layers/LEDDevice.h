@@ -63,6 +63,7 @@ class LEDDevice
     uint16_t led_count_get( void ) { return led_count; }
 
     virtual void update_map( Packet packet ) {}
+    virtual void update_map_layer( Packet packet, uint8_t layer_id ) {}
 
   protected:
     led_device_type_t led_device_type;

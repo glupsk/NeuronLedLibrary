@@ -76,7 +76,18 @@ void LEDPalette::update_palette_piece( Packet &packet, uint8_t color_id, uint8_t
 
     while( color_cnt != 0 )
     {
-        memory_color_load( color_id, p_color );
+        if( live_active == true )
+        {
+            memcpy( p_color, live_colors[ color_id ], color_size );
+        }
+        else if( p_effect_colors != nullptr )
+        {
+            memcpy( p_color, ( *p_effect_colors )[ color_id ], color_size );
+        }
+        else
+        {
+            memory_color_load( color_id, p_color );
+        }
 
         color_id++;
         color_cnt--;
@@ -98,6 +109,37 @@ void LEDPalette::update_palette( Packet &packet )
 /***********************************/
 /*        Memory processing        */
 /***********************************/
+
+void LEDPalette::live_begin( void )
+{
+    uint8_t color_id;
+
+    if( live_active == true )
+    {
+        return;
+    }
+
+    /* Start from the saved colors */
+    for( color_id = 0; color_id < palette_color_cnt; color_id++ )
+    {
+        memory_color_load( color_id, live_colors[ color_id ] );
+    }
+
+    live_active = true;
+}
+
+void LEDPalette::live_end( void )
+{
+    live_active = false;
+}
+
+void LEDPalette::live_color_set( uint8_t color_id, const uint8_t * p_color )
+{
+    if( color_id < palette_color_cnt )
+    {
+        memcpy( live_colors[ color_id ], p_color, color_size );
+    }
+}
 
 void LEDPalette::memory_color_save( uint8_t color_id, uint8_t * p_color )
 {

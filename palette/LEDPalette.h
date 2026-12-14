@@ -44,6 +44,12 @@ class LEDPalette
     void update_palette_piece( Packet &packet, uint8_t color_id, uint8_t color_cnt );
     void update_palette( Packet &packet );
 
+    /* Live palette: kept in RAM only and sent instead of the saved palette while active */
+    void live_begin( void );
+    void live_end( void );
+    void live_color_set( uint8_t color_id, const uint8_t * p_color );
+    uint8_t color_size_get( void ) { return color_size; }
+
   protected:
     static constexpr uint8_t color_size_max = 4;          /* Maximum size of color currently supported */
     static constexpr uint8_t palette_color_cnt = 16;      /* The number of colors in the palette. Currently fixed to 16 due to the 4-bit color id nature */
@@ -52,9 +58,22 @@ class LEDPalette
 
     result_t init( uint8_t color_size );
 
+  public:
+
+    /*
+     * Effect palette: colors an LED effect keeps in RAM, sent instead of the saved palette while set
+     * (live mode's palette still wins). Each color is color_size_get() bytes: red, green, blue, then
+     * white if the device has it. nullptr: back to the saved palette.
+     */
+    typedef uint8_t effect_colors_t[ palette_color_cnt ][ color_size_max ];
+    void effect_colors_set( const effect_colors_t * p_colors ) { p_effect_colors = p_colors; }
+
   private:
 
     uint8_t color_size = 0;
+    bool_t live_active = false;
+    uint8_t live_colors[ palette_color_cnt ][ color_size_max ];
+    const effect_colors_t * p_effect_colors = nullptr;
 
     /* Command processing */
     void command_report_color( uint8_t color_id );

@@ -36,6 +36,7 @@ class LEDDeviceRemote : public LEDDevice
 
     void init( uint16_t ledmap_pos ) final;
     void update_map( Packet packet );
+    void update_map_layer( Packet packet, uint8_t layer_id );
 
   private:
 

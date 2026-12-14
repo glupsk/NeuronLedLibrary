@@ -81,17 +81,40 @@ class LEDLayers : public LEDEffect,
     /* Command processing (external configuration) */
     kbdapi_event_result_t command_process( const char * p_command );
 
+    /*
+     * Live colormap: kept in RAM only and shown on every layer instead of the saved colormap
+     * while active. Set from the computer with the led.live.* commands.
+     */
+    void live_begin( void );
+    void live_end( void );
+    bool_t live_is_active( void ) { return live_active; }
+    void live_led_set( uint16_t led_id, uint8_t color_id );
+    uint8_t active_layer_id_get( void ) { return led_mode.layer; }
+    void send_layer( uint8_t layer_id );
+    void send_all_layers( void );
+
+    /*
+     * Effect colormap: palette color of every LED (APP_LEDS_CNT, in LED order), kept in RAM by an LED
+     * effect and shown on every layer while set (live mode's colormap still wins). nullptr: back to
+     * the saved colormap.
+     */
+    void effect_colormap_set( const uint8_t * p_colormap ) { p_effect_colormap = p_colormap; }
+
   private:
     const colormap_config_t * p_colormap_conf = nullptr;
 
     const LEDDevice_list_t * p_LEDDevice_list;
 
     LEDLayers_layer_colormap_t layer_colormap;      /* Colormap variable used for providing the layer colors outside of the module */
+    bool_t live_active = false;
+    uint8_t live_colormap[ APP_LEDS_CNT ];
+    const uint8_t * p_effect_colormap = nullptr;
 
     LEDDevice * led_device_bl_get( Communications_protocol::Devices com_device );
     LEDDevice * led_device_ug_get( Communications_protocol::Devices com_device );
 
     uint8_t led_color_get( uint8_t layer_id, uint16_t layer_led_id );
+    uint8_t led_color_saved_get( uint8_t layer_id, uint16_t layer_led_id );
 
     void cfgmem_dicolor_save( uint16_t dicolor_id, colormap_dicolor_t * p_dicolor );
 };

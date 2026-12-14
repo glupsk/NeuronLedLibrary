@@ -100,6 +100,29 @@ class LEDManager {
     void led_effect_set_prio( LEDEffect::led_effect_type_t effect_type );
     void led_effect_reset_prio( void );
     void led_effect_refresh( void );
+    void led_effect_toggle( uint8_t index );
+    void brightness_step( bool_t up );
+
+    /*
+     * For LED effects that draw with RAM colors (LEDPalette and LEDLayers effect colors): send the
+     * palette and the active layer's colormap, or every layer's, once the keyscanner has taken what
+     * was queued before. Updates that come faster merge. Restore sends the saved colors back.
+     */
+    void effect_colors_set( const LEDPalette::effect_colors_t * p_colors, const uint8_t * p_colormap );
+    void effect_colors_send( bool_t palette, bool_t all_layers );
+    void effect_colors_restore( void );
+
+    /*
+     * For other led.* commands: read the numbers of the command line the way led.live.* does, never
+     * past its end and without blocking (see arg_next in LEDManager.cpp). Begin once per command.
+     */
+    static void command_line_begin( void );
+    static bool_t command_arg_next( uint16_t * p_value, bool_t * p_valid, uint16_t max );
+    /* A decimal number like 0.5 or 2, as hundredths (50, 200), max included */
+    static bool_t command_arg_next_hundredths( uint16_t * p_value, bool_t * p_valid, uint16_t max );
+
+    /* Send the brightness again, e.g. after the brightness keys changed it */
+    void effect_brightness_update( void );
 
     void run( void );
 
@@ -125,6 +148,7 @@ class LEDManager {
 
     LEDEffect * p_LEDEffect = nullptr;
     LEDEffect * p_LEDEffect_prio = nullptr;         /* This is a top priority effect which is forcefully being active until set to null */
+    LEDEffect * p_LEDEffect_shown = nullptr;        /* The effect last activated: the priority one if set, else the regular one */
     led_effect_id_t LEDEffect_id_regular = 0;
 
     bool_t leds_enabled_flag = false;
@@ -159,6 +183,7 @@ class LEDManager {
     LEDEffect * led_effect_search_type( LEDEffect::led_effect_type_t effect_type );
 
     void led_effect_set_type( LEDEffect::led_effect_type_t effect_type, bool_t prio );
+    void led_effect_id_regular_sync( void );
     void led_effect_set_id( led_effect_id_t id );
     void led_effect_set_next( void );
     void led_effect_set_previous( void );
@@ -169,6 +194,31 @@ class LEDManager {
     void led_layer_set( kbdapi_led_layer_id_t layer_id );
 
     kbdapi_event_result_t command_led_process( const char * p_command );
+
+    /* Live LEDs (led.live.*): colors set from the computer, kept in RAM only */
+    LEDEffect * p_live_saved_effect = nullptr; /* Regular LED effect to bring back when live mode ends */
+    LEDEffect * p_toggle_return_effect = nullptr; /* Effect to go back to on the next press of a toggle-effect key */
+    bool_t live_over_usb = false;           /* Live mode was started over the USB serial port */
+    bool_t live_keep = false;               /* Keep live mode when that port closes (led.live.keep 1) */
+    uint64_t live_keys_down = 0;            /* Physical keys down at the last sample, bit = KeyAddr index */
+    uint64_t live_keys_new = 0;             /* Physical keys pressed since the host last asked */
+    int16_t live_brightness = -1;           /* Backlight brightness while live (led.live.brightness), -1 = the saved one */
+    int16_t key_brightness = -1;            /* Backlight brightness from the LED brightness keys, RAM only, -1 = none */
+    bool_t key_brightness_host_connected = false;
+    void key_brightness_watch( void );
+    bool_t live_dirty_palette = false;      /* Send the palette */
+    bool_t live_dirty_layer = false;        /* Send the active layer's colormap */
+    bool_t live_dirty_all_layers = false;   /* Send every layer's colormap */
+    bool_t live_dirty_restore = false;      /* Send the saved palette and colormaps */
+    bool_t effect_dirty_restore = false;    /* The same after an effect's RAM colors (effect_colors_restore) */
+    uint32_t live_updates = 0;              /* led.live.* commands received */
+    uint32_t live_frames = 0;               /* Updates sent to the keyscanner; less when updates come faster than it takes them */
+    void live_begin( void );
+    void live_end( void );
+    void live_flush( void );
+    void live_watch( void );
+    void live_keys_sample( void );
+    kbdapi_event_result_t command_live_process( const char * p_command );
     kbdapi_event_result_t command_idleleds_process( const char * p_command );
 
 
@@ -261,3 +311,9 @@ class LEDManager {
 };
 
 extern class LEDManager LEDManager;
+
+/* For the toggle-effect keys (LEDControlDygma): toggle between the effect in use and regular effect index */
+extern "C" void ledmanager_effect_toggle( uint8_t index );
+
+/* For the LED brightness keys (LEDControlDygma): step the brightness up (true) or down */
+extern "C" void ledmanager_brightness_step( bool up );

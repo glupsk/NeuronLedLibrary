@@ -187,6 +187,20 @@ void LEDLayers::update_map_underglow( Packet packet )
 
 uint8_t LEDLayers::led_color_get( uint8_t layer_id, uint16_t layer_led_id )
 {
+    if ( live_active == true )
+    {
+        return live_colormap[ layer_led_id ];
+    }
+    if ( p_effect_colormap != nullptr )
+    {
+        return p_effect_colormap[ layer_led_id ] & 0x0F;
+    }
+
+    return led_color_saved_get( layer_id, layer_led_id );
+}
+
+uint8_t LEDLayers::led_color_saved_get( uint8_t layer_id, uint16_t layer_led_id )
+{
     uint16_t led_pos = LED_POS( layer_id, layer_led_id );
     uint16_t colormap_dicolor_pos = COLORMAP_DICOLOR_POS( layer_id, layer_led_id );
     const colormap_dicolor_t * p_dicolor;
@@ -314,6 +328,79 @@ kbdapi_event_result_t LEDLayers::command_process( const char * p_command )
 /****************************************************/
 /*                   Config Memory                  */
 /****************************************************/
+
+void LEDLayers::live_begin( void )
+{
+    uint16_t led_id;
+    uint8_t layer_id = led_mode.layer;
+
+    if ( live_active == true )
+    {
+        return;
+    }
+
+    /* Start from the active layer's saved colors, also when an effect (the rain) showed its own */
+    if ( layer_id >= APP_LAYERS_CNT )
+    {
+        layer_id = 0;
+    }
+    for ( led_id = 0; led_id < APP_LEDS_CNT; led_id++ )
+    {
+        live_colormap[ led_id ] = led_color_saved_get( layer_id, led_id );
+    }
+
+    live_active = true;
+}
+
+void LEDLayers::live_end( void )
+{
+    live_active = false;
+}
+
+void LEDLayers::live_led_set( uint16_t led_id, uint8_t color_id )
+{
+    if ( led_id < APP_LEDS_CNT && color_id < 16 )
+    {
+        live_colormap[ led_id ] = color_id;
+    }
+}
+
+void LEDLayers::send_layer( uint8_t layer_id )
+{
+    auto const &keyScanner = kaleidoscope::Runtime.device().keyScanner();
+    Packet packet{};
+    LEDDevice * p_LEDDevice;
+
+    if ( layer_id >= APP_LAYERS_CNT )
+    {
+        return;
+    }
+
+    packet.header.device = keyScanner.leftHandDevice();
+    p_LEDDevice = led_device_bl_get( packet.header.device );
+    if ( p_LEDDevice != nullptr ) p_LEDDevice->update_map_layer( packet, layer_id );
+    p_LEDDevice = led_device_ug_get( packet.header.device );
+    if ( p_LEDDevice != nullptr ) p_LEDDevice->update_map_layer( packet, layer_id );
+
+    packet.header.device = keyScanner.rightHandDevice();
+    p_LEDDevice = led_device_bl_get( packet.header.device );
+    if ( p_LEDDevice != nullptr ) p_LEDDevice->update_map_layer( packet, layer_id );
+    p_LEDDevice = led_device_ug_get( packet.header.device );
+    if ( p_LEDDevice != nullptr ) p_LEDDevice->update_map_layer( packet, layer_id );
+}
+
+void LEDLayers::send_all_layers( void )
+{
+    auto const &keyScanner = kaleidoscope::Runtime.device().keyScanner();
+    Packet packet{};
+
+    packet.header.device = keyScanner.leftHandDevice();
+    update_map_backlight( packet );
+    update_map_underglow( packet );
+    packet.header.device = keyScanner.rightHandDevice();
+    update_map_backlight( packet );
+    update_map_underglow( packet );
+}
 
 void LEDLayers::cfgmem_dicolor_save( uint16_t dicolor_id, colormap_dicolor_t * p_dicolor )
 {
