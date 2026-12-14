@@ -101,6 +101,7 @@ class LEDManager {
     void led_effect_reset_prio( void );
     void led_effect_refresh( void );
     void led_effect_toggle( uint8_t index );
+    void brightness_step( bool_t up );
 
     /*
      * For LED effects that draw with RAM colors (LEDPalette and LEDLayers effect colors): send the
@@ -119,6 +120,9 @@ class LEDManager {
     static bool_t command_arg_next( uint16_t * p_value, bool_t * p_valid, uint16_t max );
     /* A decimal number like 0.5 or 2, as hundredths (50, 200), max included */
     static bool_t command_arg_next_hundredths( uint16_t * p_value, bool_t * p_valid, uint16_t max );
+
+    /* Send the brightness again, e.g. after the brightness keys changed it */
+    void effect_brightness_update( void );
 
     void run( void );
 
@@ -198,6 +202,9 @@ class LEDManager {
     uint64_t live_keys_down = 0;            /* Physical keys down at the last sample, bit = KeyAddr index */
     uint64_t live_keys_new = 0;             /* Physical keys pressed since the host last asked */
     int16_t live_brightness = -1;           /* Backlight brightness while live (led.live.brightness), -1 = the saved one */
+    int16_t key_brightness = -1;            /* Backlight brightness from the LED brightness keys, RAM only, -1 = none */
+    bool_t key_brightness_host_connected = false;
+    void key_brightness_watch( void );
     bool_t live_dirty_palette = false;      /* Send the palette */
     bool_t live_dirty_layer = false;        /* Send the active layer's colormap */
     bool_t live_dirty_all_layers = false;   /* Send every layer's colormap */
@@ -306,3 +313,6 @@ extern class LEDManager LEDManager;
 
 /* For the toggle-effect keys (LEDControlDygma): toggle between the effect in use and regular effect index */
 extern "C" void ledmanager_effect_toggle( uint8_t index );
+
+/* For the LED brightness keys (LEDControlDygma): step the brightness up (true) or down */
+extern "C" void ledmanager_brightness_step( bool up );

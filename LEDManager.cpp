@@ -560,6 +560,67 @@ extern "C" void ledmanager_effect_toggle( uint8_t index )
 }
 
 /*
+ * An LED brightness key: step the backlight brightness that shows up or down one level, whatever
+ * effect shows. Kept in RAM only and never saved: it ends when the connection to the computer drops
+ * (unplugged, Bluetooth gone) or the keyboard restarts, and the brightness set before comes back.
+ * The LEDs' light grows in proportion to the value but the eye sees ratios, so the levels grow by
+ * about 26% each (a third of a doubling) and every step looks alike. A value between levels, e.g.
+ * set in Bazecor, moves from the level nearest to it. Does nothing while the LEDs are off, like the
+ * LED effect key.
+ */
+void LEDManager::brightness_step( bool_t up )
+{
+    static const uint8_t levels[] = { 0, 1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 32, 40, 51, 64, 81, 102, 128, 161, 203, 255 };
+    static constexpr int8_t levels_cnt = sizeof( levels );
+    int8_t i = 0;
+    int16_t value;
+
+    if( leds_enabled_flag == false )
+    {
+        return;
+    }
+
+    /* The brightness that shows now (see comks_update_brightness) */
+    if( key_brightness >= 0 )
+    {
+        value = key_brightness;
+    }
+    else if( LEDLayers.live_is_active() == true && live_brightness >= 0 )
+    {
+        value = live_brightness;
+    }
+    else
+    {
+        value = ( com_mode_wired_flag == true ) ? p_brightness_conf->wired_backlight : p_brightness_conf->wireless_backlight;
+    }
+
+    /* The level nearest the value, comparing ratios: past the geometric middle of two levels, the upper one */
+    if( value > 0 )
+    {
+        for( i = 1; i < levels_cnt - 1 && value >= levels[ i + 1 ]; i++ )
+        {
+        }
+        if( i < levels_cnt - 1 && (int32_t)value * value >= (int32_t)levels[ i ] * levels[ i + 1 ] )
+        {
+            i++;
+        }
+    }
+
+    i += ( up == true ) ? 1 : -1;
+    if( i < 0 )
+    {
+        i = 0;
+    }
+    if( i > levels_cnt - 1 )
+    {
+        i = levels_cnt - 1;
+    }
+
+    key_brightness = levels[ i ];
+    effect_brightness_update();
+}
+
+/*
  * Whether a computer is connected. Over Bluetooth, Communications.is_host_connected() stays true from
  * when Bluetooth starts until the keyboard restarts, connected or not, so ask Bluetooth itself there.
  */
@@ -570,6 +631,29 @@ static bool_t host_connected_now( void )
         return ble_connected();
     }
     return Communications.is_host_connected();
+}
+
+/* The brightness from the keys ends when the connection to the computer drops */
+void LEDManager::key_brightness_watch( void )
+{
+    bool_t host_connected = host_connected_now();
+
+    if( host_connected == key_brightness_host_connected )
+    {
+        return;
+    }
+    key_brightness_host_connected = host_connected;
+
+    if( host_connected == false && key_brightness >= 0 )
+    {
+        key_brightness = -1;
+        effect_brightness_update();
+    }
+}
+
+extern "C" void ledmanager_brightness_step( bool up )
+{
+    LEDManager.brightness_step( up );
 }
 
 LEDEffect::led_effect_type_t LEDManager::led_effect_get_active_type( void )
@@ -809,6 +893,12 @@ void LEDManager::comks_update_brightness( void )
     if ( leds_enabled_flag == true && LEDLayers.live_is_active() == true && live_brightness >= 0 )
     {
         p_message->backlight_brightness = (uint8_t)live_brightness;
+    }
+
+    /* The brightness keys win over all of these, until the connection drops */
+    if ( leds_enabled_flag == true && key_brightness >= 0 )
+    {
+        p_message->backlight_brightness = (uint8_t)key_brightness;
     }
     p_message->brightness_led_effect = brightness_led_effect;
     p_message->take_control = brightness_take_control;
@@ -1377,6 +1467,22 @@ void LEDManager::effect_colors_send( bool_t palette, bool_t all_layers )
 void LEDManager::effect_colors_restore( void )
 {
     effect_dirty_restore = true;
+}
+
+void LEDManager::effect_brightness_update( void )
+{
+    /*
+     * While a priority effect shows, keep the flags it set (the battery level's, Bluetooth pairing's).
+     * After it ended they still say it gives the brightness back, so send the normal ones then.
+     */
+    if( p_LEDEffect_prio != nullptr )
+    {
+        update_brightness( brightness_led_effect, brightness_take_control );
+    }
+    else
+    {
+        update_brightness( BRIGHTNESS_LED_EFFECT_NONE, true );
+    }
 }
 
 kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
@@ -1964,6 +2070,8 @@ void LEDManager::run( void )
     {
         p_LEDEffect_shown->run();
     }
+
+    key_brightness_watch();
 
     live_flush();
 }
