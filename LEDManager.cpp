@@ -936,6 +936,7 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
  * led.live.keep [0|1]                                        keep live mode after the serial port closes,
  *                                                            until it ends another way; no value: report it
  * led.live.stats                                             <commands> <updates sent> <packets queued> <live on>
+ * led.live.pressed                                           <row> <col> of each key pressed since last asked
  *
  * The first live command copies the saved palette and the active layer's colormap into RAM, so
  * whatever it doesn't change keeps its color. Nothing is written to flash. While live, the layer
@@ -1213,7 +1214,7 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
     uint8_t value;
     bool_t valid;
 
-    if ( ::Focus.handleHelp( p_command, "led.live.palette\nled.live.keys\nled.live.map\nled.live.off\nled.live.keep\nled.live.stats" ) )
+    if ( ::Focus.handleHelp( p_command, "led.live.palette\nled.live.keys\nled.live.map\nled.live.off\nled.live.keep\nled.live.stats\nled.live.pressed" ) )
         return KBDAPI_EVENT_RESULT_IGNORED;
 
     /*
@@ -1237,6 +1238,21 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
     if ( strcmp( p_sub, "off" ) == 0 )
     {
         live_end();
+        return KBDAPI_EVENT_RESULT_CONSUMED;
+    }
+
+    if ( strcmp( p_sub, "pressed" ) == 0 )
+    {
+        /* Physical keys that went down since the last led.live.pressed, while live mode was on */
+        live_keys_sample();
+        for( auto key_addr : KeyAddr::all() )
+        {
+            if( live_keys_new & ( 1ULL << key_addr.toInt() ) )
+            {
+                ::Focus.send( (unsigned int)key_addr.row(), (unsigned int)key_addr.col() );
+            }
+        }
+        live_keys_new = 0;
         return KBDAPI_EVENT_RESULT_CONSUMED;
     }
 
