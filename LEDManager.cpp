@@ -34,6 +34,7 @@
 #include "LEDPalette.h"
 
 #include "Kaleidoscope-FocusSerial.h"
+#include "Adafruit_TinyUSB.h"
 #include "Ble_composite_dev.h"
 #include "common.h"
 
@@ -939,9 +940,10 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
  * LED effect is the regular effect and the live colormap shows on every layer. Priority effects
  * (Bluetooth pairing, battery level) still show over it.
  *
- * Live mode ends with led.live.off, when the host goes away, when the LED effect key is pressed,
- * and when palette, colormap.map or led.mode is written (e.g. by Bazecor), so a host that crashed
- * can't leave the keyboard stuck in it.
+ * Live mode ends with led.live.off, when the host goes away, when the program that started it over
+ * USB closes the serial port (also when it is killed or crashes), when the LED effect key is pressed,
+ * and when palette, colormap.map or led.mode is written (e.g. by Bazecor), so a host program that
+ * crashed can't leave the keyboard stuck in it.
  *
  * Commands only change RAM. live_flush(), run from the main loop, sends the result once the
  * keyscanner has taken every packet queued before. The SPI tx FIFO drops packets when full, so
@@ -1057,6 +1059,9 @@ void LEDManager::live_begin( void )
     p_live_saved_effect = p_LEDEffect;
     p_LEDEffect = &LEDLayers;
 
+    /* Remember the way the commands came, for live_watch() */
+    live_over_usb = ( &kaleidoscope::Runtime.serialPort() == (Stream *)&Serial ) ? true : false;
+
     /* Every layer shows the live colormap from now on. Also covers a restore that was still waiting. */
     live_dirty_restore = false;
     live_dirty_palette = true;
@@ -1087,8 +1092,23 @@ void LEDManager::live_end( void )
 
 void LEDManager::live_watch( void )
 {
+    if( LEDLayers.live_is_active() == false )
+    {
+        return;
+    }
+
     /* The host that drove live mode is gone (unplugged, asleep, Bluetooth dropped) */
-    if( LEDLayers.live_is_active() == true && host_connected_now() == false )
+    if( host_connected_now() == false )
+    {
+        live_end();
+        return;
+    }
+
+    /*
+     * The program that started live mode over USB closed the serial port. The host drops DTR when
+     * the port's last handle closes, also when the program is killed or crashes.
+     */
+    if( live_over_usb == true && tud_cdc_n_connected( 0 ) == false )
     {
         live_end();
     }
