@@ -933,8 +933,9 @@ kbdapi_event_result_t LEDManager::command_led_process( const char * p_command )
  * LED effect is the regular effect and the live colormap shows on every layer. Priority effects
  * (Bluetooth pairing, battery level) still show over it.
  *
- * Live mode ends with led.live.off, when the host goes away, and when the LED effect key is
- * pressed, so a host that crashed can't leave the keyboard stuck in it.
+ * Live mode ends with led.live.off, when the host goes away, when the LED effect key is pressed,
+ * and when palette, colormap.map or led.mode is written (e.g. by Bazecor), so a host that crashed
+ * can't leave the keyboard stuck in it.
  *
  * Commands only change RAM. live_flush(), run from the main loop, sends the result once the
  * keyscanner has taken every packet queued before. The SPI tx FIFO drops packets when full, so
@@ -1156,6 +1157,19 @@ kbdapi_event_result_t LEDManager::command_live_process( const char * p_command )
 
     if ( ::Focus.handleHelp( p_command, "led.live.palette\nled.live.keys\nled.live.map\nled.live.off\nled.live.stats" ) )
         return KBDAPI_EVENT_RESULT_IGNORED;
+
+    /*
+     * A write of the saved colors or the LED effect (e.g. from Bazecor) ends live mode first, so it shows.
+     * led.mode next/previous is left to led_effect_set_next/previous, which only end live mode, like
+     * the LED effect key.
+     */
+    if ( LEDLayers.live_is_active() == true && ::Focus.isEOL() == false &&
+         ( strcmp( p_command, "palette" ) == 0 || strcmp( p_command, "colormap.map" ) == 0 ||
+           ( strcmp( p_command, "led.mode" ) == 0 && ::Focus.peek() != 'n' && ::Focus.peek() != 'p' ) ) )
+    {
+        live_end();
+        return KBDAPI_EVENT_RESULT_IGNORED;
+    }
 
     if ( strncmp( p_command, "led.live.", 9 ) != 0 )
         return KBDAPI_EVENT_RESULT_IGNORED;
