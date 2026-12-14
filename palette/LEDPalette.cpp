@@ -80,6 +80,10 @@ void LEDPalette::update_palette_piece( Packet &packet, uint8_t color_id, uint8_t
         {
             memcpy( p_color, live_colors[ color_id ], color_size );
         }
+        else if( p_effect_colors != nullptr )
+        {
+            memcpy( p_color, ( *p_effect_colors )[ color_id ], color_size );
+        }
         else
         {
             memory_color_load( color_id, p_color );
